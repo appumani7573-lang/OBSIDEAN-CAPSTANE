@@ -47,11 +47,11 @@
         y: 2.2,
         phase: 0
       };
-      const levelTarget = { x: 885, y: 305, radius: 48 };
+      const levelTarget = { x: 875, y: 315, radius: 42 };
       const obstacles = [
         { x: 790, y: 265, radius: 24, kind: "shoal" },
-        { x: 910, y: 330, radius: 27, kind: "shoal" },
-        { x: 855, y: 230, radius: 22, kind: "quay" }
+        { x: 965, y: 400, radius: 27, kind: "shoal" },
+        { x: 830, y: 210, radius: 22, kind: "quay" }
       ];
       const currentZones = [
         { x: 790, y: 300, radius: 72, xForce: -3.5, yForce: 5.5 },
@@ -81,11 +81,21 @@
       let qDown = false;
       let rDown = false;
       let xDown = false;
+      let enterDown = false;
       let moveTarget = null;
       let hoveredCapstan = null;
       let selectedCapstan = null;
+      let levelCompleted = false;
+      let completionDismissed = false;
+      let level2Unlocked = false;
       const pointer = { x: 0, y: 0, inside: false };
       initializeChainStates();
+      try {
+        level2Unlocked = localStorage.getItem("obsidianCapstanLevel2Unlocked") === "true";
+      } catch (error) {
+        level2Unlocked = false;
+        setStatus("Level 2 unlock save unavailable", 2);
+      }
 
       window.addEventListener("keydown", event => {
         const key = event.key.toLowerCase();
@@ -122,6 +132,13 @@
       canvas.addEventListener("pointerdown", event => {
         if (event.button !== 0 && event.button !== 2) return;
         const point = canvasPoint(event);
+        if (levelCompleted && !completionDismissed) {
+          if (point.x >= 490 && point.x <= 790 && point.y >= 530 && point.y <= 585) {
+            completionDismissed = true;
+            setStatus("LEVEL 2 UNLOCKED", 2);
+          }
+          return;
+        }
         const capstan = capstans.find(c => distance(point, c) < 48);
         if (capstan) {
           if (distance(player, capstan) < 82) {
@@ -217,6 +234,17 @@
         if (!selectedCapstan) {
           setStatus("No capstan is engaged", 1.4);
           return;
+        }
+
+        function completeLevel1() {
+          if (levelCompleted) return;
+          levelCompleted = true;
+          level2Unlocked = true;
+          try {
+            localStorage.setItem("obsidianCapstanLevel2Unlocked", "true");
+          } catch (error) {
+            setStatus("Level 2 unlocked for this session; save unavailable", 3);
+          }
         }
         selectedCapstan = null;
         setStatus("Capstan disengaged", 1.4);
@@ -796,6 +824,32 @@
           ctx.fillText("E - OPERATE CAPSTAN", nearby.x, nearby.y - 53);
           ctx.textAlign = "left";
         }
+
+        function drawCompletionScreen() {
+          if (!levelCompleted || completionDismissed) return;
+          ctx.fillStyle = "rgba(5, 4, 7, .94)";
+          ctx.fillRect(0, 0, W, H);
+          ctx.fillStyle = "#d5b273";
+          ctx.font = "bold 52px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText("LEVEL 1 COMPLETED", W / 2, 205);
+          ctx.fillStyle = "#eee";
+          ctx.font = "22px Arial";
+          ctx.fillText("The heavy barge reached the quarry destination.", W / 2, 260);
+          ctx.fillStyle = "#79a7b1";
+          ctx.font = "bold 28px Arial";
+          ctx.fillText(level2Unlocked ? "LEVEL 2 UNLOCKED" : "LEVEL 2 LOCKED", W / 2, 335);
+          ctx.fillStyle = "#c9c1c7";
+          ctx.font = "16px Arial";
+          ctx.fillText("Current control and chain mastery are now ready for the next level.", W / 2, 380);
+          ctx.fillStyle = "#d5b273";
+          roundedRect(490, 530, 300, 55, 10);
+          ctx.fill();
+          ctx.fillStyle = "#171219";
+          ctx.font = "bold 19px Arial";
+          ctx.fillText("CONTINUE", W / 2, 565);
+          ctx.textAlign = "left";
+        }
         drawCapstanHover();
         drawSelectedCapstan();
         if (selectedCapstan) {
@@ -871,6 +925,12 @@
         const xPressed = !!keys.x;
         if (xPressed && !xDown) disengageCapstan();
         xDown = xPressed;
+        const enterPressed = !!keys.enter;
+        if (enterPressed && !enterDown && levelCompleted && !completionDismissed) {
+          completionDismissed = true;
+          setStatus("LEVEL 2 UNLOCKED", 2);
+        }
+        enterDown = enterPressed;
 
         capstans.forEach(c => {
           c.active = Math.max(0, c.active - dt * 1.8);
@@ -938,6 +998,8 @@
         if (barge.y === 250 || barge.y === 350) barge.vy *= -.35;
         barge.angle = -0.08 + Math.sin(performance.now() * .00045) * .018 +
           Math.atan2(barge.vy, barge.vx + 8) * .035;
+        const targetDistance = Math.hypot(barge.x - levelTarget.x, barge.y - levelTarget.y);
+        if (targetDistance <= levelTarget.radius) completeLevel1();
         if (statusTimer > 0) statusTimer -= dt;
       }
 
@@ -954,6 +1016,7 @@
         capstans.forEach(drawRatchet);
         drawPlayer();
         drawHud();
+        drawCompletionScreen();
       }
 
       function frame(now) {
