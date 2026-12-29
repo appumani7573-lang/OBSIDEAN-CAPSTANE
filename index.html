@@ -48,7 +48,10 @@
       const current = {
         x: 11,
         y: 3.2,
-        phase: 0
+        phase: 0,
+        gustPhase: 1.4,
+        eddyPhase: 2.7,
+        strength: 1
       };
       const levelTarget = { x: 895, y: 320, radius: 16 };
       const obstacles = [
@@ -64,6 +67,12 @@
         { x: 930, y: 335, radius: 65, xForce: 7.5, yForce: 3.5 },
         { x: 1010, y: 290, radius: 72, xForce: -6.5, yForce: -8.5 },
         { x: 825, y: 355, radius: 68, xForce: 9.5, yForce: -6.5 }
+      ];
+      const currentForecast = [
+        { label: "EAST GUST", direction: 0, strength: 1 },
+        { label: "NORTH EDDY", direction: -Math.PI / 2, strength: 1 },
+        { label: "SOUTH SURGE", direction: Math.PI / 2, strength: 1 },
+        { label: "WEST SLACK", direction: Math.PI, strength: 1 }
       ];
       const capstans = [
         { x: 250, y: 592, radius: 31, phase: 0.6, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 1, role: "main" },
@@ -240,10 +249,34 @@
         };
       }
 
+      function getLiveCurrent(now = performance.now()) {
+        const time = now * .001;
+        const gust = Math.sin(time * .42 + current.gustPhase);
+        const eddy = Math.sin(time * .19 + current.eddyPhase);
+        const surge = Math.sin(time * .07 + current.phase) * 2.5;
+        const direction = Math.atan2(current.y, current.x) +
+          gust * .42 + eddy * .28;
+        const strength = 11 + gust * 4.2 + surge + Math.abs(eddy) * 3.2;
+        const x = Math.cos(direction) * strength;
+        const y = Math.sin(direction) * strength;
+        return {
+          x,
+          y,
+          strength,
+          direction,
+          gust,
+          eddy,
+          timing: (Math.sin(time * .42 + current.gustPhase) + 1) * .5
+        };
+      }
+
       function ratchetStep(capstan, direction) {
         const tightening = direction > 0;
         const oldTension = capstan.tension;
-        capstan.tension = clamp(capstan.tension + direction * 8, 0, 100);
+        const live = getLiveCurrent();
+        const timingMultiplier = live.timing > .72 ? 1.25 : .8;
+        const tensionChange = direction * 8 * timingMultiplier;
+        capstan.tension = clamp(capstan.tension + tensionChange, 0, 100);
         if (oldTension === capstan.tension) {
           setStatus(tightening ? "Chain is fully tightened" : "Chain is fully released", 1.6);
           return;
@@ -256,7 +289,8 @@
         capstan.active = 1;
         capstan.ratchetFlash = 1;
         const action = tightening ? "TIGHTEN" : "RELEASE";
-        setStatus(`Ratchet ${action} step - tension ${Math.round(capstan.tension)}%`, 1.4);
+        const timingText = live.timing > .72 ? "favorable timing" : "poor timing";
+        setStatus(`Ratchet ${action} - ${timingText} - tension ${Math.round(capstan.tension)}%`, 1.4);
       }
 
       function disengageCapstan() {
@@ -529,6 +563,30 @@
           ctx.stroke();
           ctx.restore();
         });
+      }
+
+      function drawCurrentArrows() {
+        const live = getLiveCurrent();
+        const arrowLength = 42 + live.strength * 1.2;
+        const arrowX = 1080 + Math.cos(live.direction) * arrowLength;
+        const arrowY = 90 + Math.sin(live.direction) * arrowLength;
+        ctx.save();
+        ctx.strokeStyle = live.strength > 16 ? "#e0bd77" : "#79a7b1";
+        ctx.fillStyle = ctx.strokeStyle;
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(1080, 90);
+        ctx.lineTo(arrowX, arrowY);
+        ctx.stroke();
+        ctx.translate(arrowX, arrowY);
+        ctx.rotate(live.direction);
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(-11, -6);
+        ctx.lineTo(-11, 6);
+        ctx.closePath();
+        ctx.fill();
+        ctx.restore();
       }
 
       function drawDock() {
@@ -848,7 +906,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 9  /  MULTINODE CAPSTANS", 42, 76);
+        ctx.fillText("PHASE 10  /  STRONG CURRENT", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -862,7 +920,19 @@
         ctx.fillText("MOUSE: click ground to move  |  click capstan to approach / engage", 760, H - 36);
         ctx.fillStyle = "rgba(105, 166, 181, .9)";
         ctx.font = "12px Arial";
-        ctx.fillText("CALM CURRENT: east-south  |  chain force opposes drift", 760, 90);
+        const live = getLiveCurrent();
+        const bearing = (live.direction * 180 / Math.PI + 360) % 360;
+        ctx.fillText(
+          `CURRENT ${Math.round(live.strength)}  BEARING ${Math.round(bearing)}°`,
+          760,
+          90
+        );
+        ctx.fillStyle = live.timing > .72 ? "#79d1a2" : "#f2c979";
+        ctx.fillText(
+          live.timing > .72 ? "RATCHET WINDOW: favorable" : "RATCHET WINDOW: hold / brace",
+          760,
+          108
+        );
         const targetDx = levelTarget.x - barge.x;
         const targetDy = levelTarget.y - barge.y;
         const targetDistance = Math.hypot(targetDx, targetDy);
@@ -935,6 +1005,7 @@
           ctx.textAlign = "left";
         }
         drawCapstanHover();
+        drawCurrentArrows();
         drawSelectedCapstan();
         if (selectedCapstan) {
           ctx.fillStyle = "#f2c979";
@@ -1052,16 +1123,18 @@
           }
         });
         current.phase += dt * .32;
-        const currentX = current.x + Math.sin(current.phase) * 2.8;
-        const currentY = current.y + Math.cos(current.phase * .7) * 1.1;
+        const liveCurrent = getLiveCurrent();
+        const currentX = liveCurrent.x;
+        const currentY = liveCurrent.y;
         towBarge.vx += currentX * dt * .55;
         towBarge.vy += currentY * dt * .55;
-        currentZones.forEach(zone => {
+        currentZones.forEach((zone, index) => {
           const zoneDistance = Math.hypot(towBarge.x - zone.x, towBarge.y - zone.y);
           if (zoneDistance < zone.radius) {
             const influence = 1 - zoneDistance / zone.radius;
-            towBarge.vx += zone.xForce * influence * dt * .85;
-            towBarge.vy += zone.yForce * influence * dt * .85;
+            const zonePulse = 1 + Math.sin(performance.now() * .0012 + index) * .55;
+            towBarge.vx += zone.xForce * influence * zonePulse * dt * .85;
+            towBarge.vy += zone.yForce * influence * zonePulse * dt * .85;
           }
         });
         const towDx = towBarge.x - barge.x;
@@ -1078,12 +1151,13 @@
         }
         barge.vx += currentX * dt * .75;
         barge.vy += currentY * dt * .75;
-        currentZones.forEach(zone => {
+        currentZones.forEach((zone, index) => {
           const zoneDistance = Math.hypot(barge.x - zone.x, barge.y - zone.y);
           if (zoneDistance < zone.radius) {
             const influence = 1 - zoneDistance / zone.radius;
-            barge.vx += zone.xForce * influence * dt * 1.35;
-            barge.vy += zone.yForce * influence * dt * 1.35;
+            const zonePulse = 1 + Math.sin(performance.now() * .0012 + index) * .55;
+            barge.vx += zone.xForce * influence * zonePulse * dt * 1.35;
+            barge.vy += zone.yForce * influence * zonePulse * dt * 1.35;
           }
         });
         const waterDrag = Math.exp(-.55 * dt);
