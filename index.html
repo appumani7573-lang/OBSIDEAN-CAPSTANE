@@ -14,10 +14,12 @@
       color: #eee;
       font-family: Arial, Helvetica, sans-serif;
     }
+
     body {
       display: grid;
       place-items: center;
     }
+
     canvas {
       width: min(100vw, 177.7778vh);
       height: min(100vh, 56.25vw);
@@ -45,6 +47,9 @@
       const towBarge = {
         x: 1035, y: 325, angle: 0.03, vx: 0, vy: 0, wake: 0
       };
+      const cargoBarge = {
+        x: 1125, y: 345, angle: 0.05, vx: 0, vy: 0, wake: 0
+      };
       const current = {
         x: 11,
         y: 3.2,
@@ -54,6 +59,11 @@
         strength: 1
       };
       const levelTarget = { x: 895, y: 320, radius: 16 };
+      const level2Targets = [
+        { x: 895, y: 320, radius: 24, label: "MAIN" },
+        { x: 1020, y: 285, radius: 24, label: "TOW" },
+        { x: 1065, y: 390, radius: 24, label: "CARGO" }
+      ];
       const fogBanks = [
         { x: 760, y: 270, radius: 95, vx: 12, vy: 2.5, phase: 0.2 },
         { x: 900, y: 310, radius: 110, vx: -8, vy: 4, phase: 1.7 },
@@ -136,12 +146,17 @@
       let levelCompleted = false;
       let completionDismissed = false;
       let level2Unlocked = false;
+      let level2Completed = false;
+      let level2Dismissed = false;
+      let level3Unlocked = false;
       const pointer = { x: 0, y: 0, inside: false };
       initializeChainStates();
       try {
         level2Unlocked = localStorage.getItem("obsidianCapstanLevel2Unlocked") === "true";
+        level3Unlocked = localStorage.getItem("obsidianCapstanLevel3Unlocked") === "true";
       } catch (error) {
         level2Unlocked = false;
+        level3Unlocked = false;
         setStatus("Level 2 unlock save unavailable", 2);
       }
 
@@ -184,6 +199,13 @@
           if (point.x >= 490 && point.x <= 790 && point.y >= 530 && point.y <= 585) {
             completionDismissed = true;
             setStatus("LEVEL 2 UNLOCKED", 2);
+          }
+          return;
+        }
+        if (level2Completed && !level2Dismissed) {
+          if (point.x >= 490 && point.x <= 790 && point.y >= 530 && point.y <= 585) {
+            level2Dismissed = true;
+            setStatus("LEVEL 3 UNLOCKED", 2);
           }
           return;
         }
@@ -446,6 +468,31 @@
         } catch (error) {
           setStatus("Level 2 unlocked for this session; save unavailable", 3);
         }
+
+      }
+
+      function completeLevel2() {
+        if (level2Completed) return;
+        level2Completed = true;
+        level3Unlocked = true;
+        try {
+          localStorage.setItem("obsidianCapstanLevel3Unlocked", "true");
+        } catch (error) {
+          setStatus("Level 3 unlocked for this session; save unavailable", 3);
+        }
+      }
+
+      function getLevel2Progress() {
+        const barges = [barge, towBarge, cargoBarge];
+        return barges.map((targetBarge, index) => {
+          const target = level2Targets[index];
+          const targetDistance = Math.hypot(targetBarge.x - target.x, targetBarge.y - target.y);
+          return {
+            reached: targetDistance <= target.radius,
+            distance: targetDistance,
+            label: target.label
+          };
+        });
       }
 
       function roundedRect(x, y, w, h, r) {
@@ -650,6 +697,38 @@
         ctx.restore();
       }
 
+      function drawCargoBarge() {
+        ctx.save();
+        ctx.translate(cargoBarge.x, cargoBarge.y);
+        ctx.rotate(cargoBarge.angle);
+        ctx.fillStyle = "#241c21";
+        ctx.strokeStyle = "#b58d68";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-82, -28);
+        ctx.lineTo(68, -28);
+        ctx.lineTo(92, -8);
+        ctx.lineTo(74, 28);
+        ctx.lineTo(-72, 28);
+        ctx.lineTo(-92, 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#58412e";
+        ctx.fillRect(-48, -18, 92, 16);
+        ctx.restore();
+      }
+
+      function drawCargoTowChain() {
+        drawLinkedChain(
+          { x: towBarge.x + 105, y: towBarge.y },
+          { x: cargoBarge.x - 92, y: cargoBarge.y },
+          72,
+          12,
+          "#d0b16f"
+        );
+      }
+
       function drawLevel1Objects() {
         obstacles.forEach(obstacle => {
           ctx.save();
@@ -741,6 +820,24 @@
         ctx.fillText("TARGET", levelTarget.x, levelTarget.y - levelTarget.radius - 8);
         ctx.textAlign = "left";
         ctx.restore();
+      }
+
+      function drawLevel2Targets() {
+        level2Targets.forEach(target => {
+          ctx.save();
+          ctx.strokeStyle = "#f2c979";
+          ctx.lineWidth = 3;
+          ctx.setLineDash([8, 7]);
+          ctx.beginPath();
+          ctx.arc(target.x, target.y, target.radius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.fillStyle = "#f2c979";
+          ctx.font = "bold 12px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText(target.label, target.x, target.y - target.radius - 8);
+          ctx.textAlign = "left";
+          ctx.restore();
+        });
       }
 
       function getFogAt(x, y) {
@@ -1202,7 +1299,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 13  /  SHATTERING CLEAVAGE", 42, 76);
+        ctx.fillText("PHASE 14  /  LEVEL 2 HAUL", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -1252,6 +1349,18 @@
         ctx.fillStyle = "#c9c1c7";
         ctx.font = "12px Arial";
         ctx.fillText(`FOG INTENSITY ${Math.round(fogIntensity * 100)}%`, 760, 246);
+        const progress = getLevel2Progress();
+        ctx.fillStyle = "#f2c979";
+        ctx.font = "bold 12px Arial";
+        ctx.fillText("LEVEL 2 HAUL", 760, 266);
+        progress.forEach((item, index) => {
+          ctx.fillStyle = item.reached ? "#79d1a2" : "#c9c1c7";
+          ctx.fillText(
+            `${item.label}: ${item.reached ? "DELIVERED" : `${Math.round(item.distance)}m`}`,
+            760 + index * 150,
+            284
+          );
+        });
         const damaged = cleavagePlanes.filter(plane => plane.state === "shattered").length;
         const cracking = cleavagePlanes.filter(plane => plane.state === "cracking").length;
         ctx.fillStyle = damaged > 0 ? "#e0bd77" : "#79d1a2";
@@ -1319,31 +1428,6 @@
           ctx.textAlign = "left";
         }
 
-        function drawCompletionScreen() {
-          if (!levelCompleted || completionDismissed) return;
-          ctx.fillStyle = "rgba(5, 4, 7, .94)";
-          ctx.fillRect(0, 0, W, H);
-          ctx.fillStyle = "#d5b273";
-          ctx.font = "bold 52px Arial";
-          ctx.textAlign = "center";
-          ctx.fillText("LEVEL 1 COMPLETED", W / 2, 205);
-          ctx.fillStyle = "#eee";
-          ctx.font = "22px Arial";
-          ctx.fillText("The heavy barge reached the quarry destination.", W / 2, 260);
-          ctx.fillStyle = "#79a7b1";
-          ctx.font = "bold 28px Arial";
-          ctx.fillText(level2Unlocked ? "LEVEL 2 UNLOCKED" : "LEVEL 2 LOCKED", W / 2, 335);
-          ctx.fillStyle = "#c9c1c7";
-          ctx.font = "16px Arial";
-          ctx.fillText("Current control and chain mastery are now ready for the next level.", W / 2, 380);
-          ctx.fillStyle = "#d5b273";
-          roundedRect(490, 530, 300, 55, 10);
-          ctx.fill();
-          ctx.fillStyle = "#171219";
-          ctx.font = "bold 19px Arial";
-          ctx.fillText("CONTINUE", W / 2, 565);
-          ctx.textAlign = "left";
-        }
         drawCapstanHover();
         drawCurrentArrows();
         drawSelectedCapstan();
@@ -1355,6 +1439,59 @@
           ctx.font = "12px Arial";
           ctx.fillText("R / wheel up: tighten  |  Q / wheel down: release  |  X: disengage", 760, 63);
         }
+
+      }
+
+      function drawCompletionScreen() {
+        if (!levelCompleted || completionDismissed) return;
+        ctx.fillStyle = "rgba(5, 4, 7, .94)";
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "#d5b273";
+        ctx.font = "bold 52px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("LEVEL 1 COMPLETED", W / 2, 205);
+        ctx.fillStyle = "#eee";
+        ctx.font = "22px Arial";
+        ctx.fillText("The heavy barge reached the quarry destination.", W / 2, 260);
+        ctx.fillStyle = "#79a7b1";
+        ctx.font = "bold 28px Arial";
+        ctx.fillText(level2Unlocked ? "LEVEL 2 UNLOCKED" : "LEVEL 2 LOCKED", W / 2, 335);
+        ctx.fillStyle = "#c9c1c7";
+        ctx.font = "16px Arial";
+        ctx.fillText("Current control and chain mastery are now ready for the next level.", W / 2, 380);
+        ctx.fillStyle = "#d5b273";
+        roundedRect(490, 530, 300, 55, 10);
+        ctx.fill();
+        ctx.fillStyle = "#171219";
+        ctx.font = "bold 19px Arial";
+        ctx.fillText("CONTINUE", W / 2, 565);
+        ctx.textAlign = "left";
+      }
+
+      function drawLevel2CompletionScreen() {
+        if (!level2Completed || level2Dismissed) return;
+        ctx.fillStyle = "rgba(5, 4, 7, .94)";
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "#d5b273";
+        ctx.font = "bold 52px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("LEVEL 2 COMPLETED", W / 2, 205);
+        ctx.fillStyle = "#eee";
+        ctx.font = "22px Arial";
+        ctx.fillText("All required barges reached their destinations.", W / 2, 260);
+        ctx.fillStyle = "#79d1a2";
+        ctx.font = "bold 28px Arial";
+        ctx.fillText("LEVEL 3 UNLOCKED", W / 2, 335);
+        ctx.fillStyle = "#c9c1c7";
+        ctx.font = "16px Arial";
+        ctx.fillText("The next quarry challenge is ready.", W / 2, 380);
+        ctx.fillStyle = "#d5b273";
+        roundedRect(490, 530, 300, 55, 10);
+        ctx.fill();
+        ctx.fillStyle = "#171219";
+        ctx.font = "bold 19px Arial";
+        ctx.fillText("CONTINUE", W / 2, 565);
+        ctx.textAlign = "left";
       }
 
       function update(dt) {
@@ -1423,9 +1560,14 @@
         if (xPressed && !xDown) disengageCapstan();
         xDown = xPressed;
         const enterPressed = !!keys.enter;
-        if (enterPressed && !enterDown && levelCompleted && !completionDismissed) {
-          completionDismissed = true;
-          setStatus("LEVEL 2 UNLOCKED", 2);
+        if (enterPressed && !enterDown) {
+          if (levelCompleted && !completionDismissed) {
+            completionDismissed = true;
+            setStatus("LEVEL 2 UNLOCKED", 2);
+          } else if (level2Completed && !level2Dismissed) {
+            level2Dismissed = true;
+            setStatus("LEVEL 3 UNLOCKED", 2);
+          }
         }
         enterDown = enterPressed;
         const tabPressed = !!keys.tab;
@@ -1482,6 +1624,8 @@
             towBarge.vy += zone.yForce * influence * zonePulse * dt * .85;
           }
         });
+        cargoBarge.vx += currentX * dt * .42;
+        cargoBarge.vy += currentY * dt * .42;
         const towDx = towBarge.x - barge.x;
         const towDy = towBarge.y - barge.y;
         const towDistance = Math.hypot(towDx, towDy) || 1;
@@ -1493,6 +1637,18 @@
           barge.vy += springY * dt * 1.4;
           towBarge.vx -= springX * dt * 1.4;
           towBarge.vy -= springY * dt * 1.4;
+        }
+        const cargoDx = cargoBarge.x - towBarge.x;
+        const cargoDy = cargoBarge.y - towBarge.y;
+        const cargoDistance = Math.hypot(cargoDx, cargoDy) || 1;
+        const cargoStretch = cargoDistance - 195;
+        if (cargoStretch > 0) {
+          const cargoSpringX = cargoDx / cargoDistance * cargoStretch * .22;
+          const cargoSpringY = cargoDy / cargoDistance * cargoStretch * .22;
+          towBarge.vx += cargoSpringX * dt * 1.2;
+          towBarge.vy += cargoSpringY * dt * 1.2;
+          cargoBarge.vx -= cargoSpringX * dt * 1.2;
+          cargoBarge.vy -= cargoSpringY * dt * 1.2;
         }
         barge.vx += currentX * dt * .75;
         barge.vy += currentY * dt * .75;
@@ -1510,6 +1666,8 @@
         barge.vy *= waterDrag;
         towBarge.vx *= Math.exp(-.48 * dt);
         towBarge.vy *= Math.exp(-.48 * dt);
+        cargoBarge.vx *= Math.exp(-.45 * dt);
+        cargoBarge.vy *= Math.exp(-.45 * dt);
         const speed = Math.hypot(barge.vx, barge.vy);
         barge.wake = Math.min(1, speed / 18);
         const bob = Math.sin(performance.now() * .0017) * 1.8;
@@ -1565,10 +1723,15 @@
         if (towBarge.x === 910 || towBarge.x === 1080) towBarge.vx *= -.35;
         if (towBarge.y === 230 || towBarge.y === 430) towBarge.vy *= -.35;
         towBarge.angle = .03 + Math.atan2(towBarge.vy, towBarge.vx + 8) * .035;
+        cargoBarge.x = clamp(cargoBarge.x + cargoBarge.vx * dt, 980, 1160);
+        cargoBarge.y = clamp(cargoBarge.y + cargoBarge.vy * dt, 240, 440);
+        cargoBarge.angle = .05 + Math.atan2(cargoBarge.vy, cargoBarge.vx + 8) * .035;
         barge.angle = -0.08 + Math.sin(performance.now() * .00045) * .018 +
           Math.atan2(barge.vy, barge.vx + 8) * .035;
         const targetDistance = Math.hypot(barge.x - levelTarget.x, barge.y - levelTarget.y);
         if (targetDistance <= levelTarget.radius) completeLevel1();
+        const level2Progress = getLevel2Progress();
+        if (level2Progress.every(item => item.reached)) completeLevel2();
         if (statusTimer > 0) statusTimer -= dt;
       }
 
@@ -1577,12 +1740,15 @@
         drawCleavagePlanes();
         drawCurrentZones();
         drawLevel1Objects();
+        drawLevel2Targets();
         drawDock();
         anchors.forEach(drawAnchor);
         drawChains();
         drawBarge();
         drawTowChain();
         drawTowBarge();
+        drawCargoTowChain();
+        drawCargoBarge();
         drawCurrentWake();
         drawFog();
         capstans.forEach(drawCapstan);
@@ -1590,6 +1756,7 @@
         drawPlayer();
         drawHud();
         drawCompletionScreen();
+        drawLevel2CompletionScreen();
       }
 
       function frame(now) {
