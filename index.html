@@ -1,0 +1,542 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Obsidian Capstan - Phase 1</title>
+  <style>
+    html, body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      overflow: hidden;
+      background: #09070c;
+      color: #eee;
+      font-family: Arial, Helvetica, sans-serif;
+    }
+    body {
+      display: grid;
+      place-items: center;
+    }
+    canvas {
+      width: min(100vw, 177.7778vh);
+      height: min(100vh, 56.25vw);
+      display: block;
+      background: #120d14;
+      box-shadow: 0 0 48px #000;
+    }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="1280" height="720" aria-label="Obsidian Capstan phase one game setup"></canvas>
+  <script>
+    (() => {
+      const canvas = document.getElementById("game");
+      const ctx = canvas.getContext("2d");
+      const W = 1280;
+      const H = 720;
+      const keys = {};
+      const player = { x: 225, y: 575, r: 18, speed: 185, facing: 1 };
+      const barge = { x: 835, y: 300, targetX: 835, targetY: 300, angle: -0.08 };
+      const capstans = [
+        { x: 385, y: 592, radius: 31, phase: 0, active: 0 },
+        { x: 610, y: 620, radius: 31, phase: 1.8, active: 0 },
+        { x: 835, y: 592, radius: 31, phase: 3.2, active: 0 }
+      ];
+      const anchors = [
+        { x: 1045, y: 155, angle: 0.3 },
+        { x: 1165, y: 405, angle: -0.4 },
+        { x: 1060, y: 560, angle: 0.7 },
+        { x: 650, y: 155, angle: -0.2 }
+      ];
+      let status = "WASD / ARROWS: move  |  E: operate nearby capstan";
+      let statusTimer = 0;
+      let lastTime = performance.now();
+      let eDown = false;
+
+      window.addEventListener("keydown", event => {
+        const key = event.key.toLowerCase();
+        keys[key] = true;
+        if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
+          event.preventDefault();
+        }
+      });
+      window.addEventListener("keyup", event => {
+        keys[event.key.toLowerCase()] = false;
+      });
+
+      function setStatus(text, seconds = 2) {
+        status = text;
+        statusTimer = seconds;
+      }
+
+      function clamp(value, min, max) {
+        return Math.max(min, Math.min(max, value));
+      }
+
+      function distance(a, b) {
+        return Math.hypot(a.x - b.x, a.y - b.y);
+      }
+
+      function roundedRect(x, y, w, h, r) {
+        ctx.beginPath();
+        ctx.roundRect(x, y, w, h, r);
+      }
+
+      function drawQuarry() {
+        const sky = ctx.createLinearGradient(0, 0, 0, H);
+        sky.addColorStop(0, "#251b24");
+        sky.addColorStop(0.42, "#402b30");
+        sky.addColorStop(1, "#161118");
+        ctx.fillStyle = sky;
+        ctx.fillRect(0, 0, W, H);
+
+        ctx.fillStyle = "#221822";
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, 250);
+        ctx.lineTo(80, 225);
+        ctx.lineTo(125, 255);
+        ctx.lineTo(190, 235);
+        ctx.lineTo(250, 265);
+        ctx.lineTo(330, 245);
+        ctx.lineTo(370, 285);
+        ctx.lineTo(430, 260);
+        ctx.lineTo(490, 300);
+        ctx.lineTo(560, 280);
+        ctx.lineTo(620, 305);
+        ctx.lineTo(690, 282);
+        ctx.lineTo(760, 320);
+        ctx.lineTo(830, 290);
+        ctx.lineTo(900, 315);
+        ctx.lineTo(980, 285);
+        ctx.lineTo(1050, 310);
+        ctx.lineTo(1120, 275);
+        ctx.lineTo(1200, 300);
+        ctx.lineTo(1280, 265);
+        ctx.lineTo(1280, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#352227";
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        ctx.lineTo(0, 180);
+        ctx.lineTo(90, 145);
+        ctx.lineTo(160, 180);
+        ctx.lineTo(235, 140);
+        ctx.lineTo(325, 175);
+        ctx.lineTo(400, 130);
+        ctx.lineTo(480, 170);
+        ctx.lineTo(555, 125);
+        ctx.lineTo(640, 165);
+        ctx.lineTo(715, 120);
+        ctx.lineTo(795, 160);
+        ctx.lineTo(875, 115);
+        ctx.lineTo(955, 150);
+        ctx.lineTo(1035, 105);
+        ctx.lineTo(1120, 145);
+        ctx.lineTo(1200, 100);
+        ctx.lineTo(1280, 135);
+        ctx.lineTo(1280, 0);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#4d2c33";
+        ctx.beginPath();
+        ctx.moveTo(0, 160);
+        ctx.lineTo(65, 205);
+        ctx.lineTo(135, 190);
+        ctx.lineTo(205, 225);
+        ctx.lineTo(280, 205);
+        ctx.lineTo(360, 240);
+        ctx.lineTo(455, 215);
+        ctx.lineTo(535, 250);
+        ctx.lineTo(610, 220);
+        ctx.lineTo(690, 255);
+        ctx.lineTo(775, 225);
+        ctx.lineTo(850, 265);
+        ctx.lineTo(935, 235);
+        ctx.lineTo(1015, 270);
+        ctx.lineTo(1095, 235);
+        ctx.lineTo(1180, 265);
+        ctx.lineTo(1280, 230);
+        ctx.lineTo(1280, 430);
+        ctx.lineTo(0, 430);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#151018";
+        ctx.beginPath();
+        ctx.moveTo(0, 385);
+        ctx.lineTo(95, 355);
+        ctx.lineTo(175, 390);
+        ctx.lineTo(260, 362);
+        ctx.lineTo(345, 405);
+        ctx.lineTo(430, 375);
+        ctx.lineTo(520, 420);
+        ctx.lineTo(610, 390);
+        ctx.lineTo(700, 430);
+        ctx.lineTo(790, 395);
+        ctx.lineTo(870, 435);
+        ctx.lineTo(960, 400);
+        ctx.lineTo(1040, 440);
+        ctx.lineTo(1130, 405);
+        ctx.lineTo(1210, 440);
+        ctx.lineTo(1280, 410);
+        ctx.lineTo(1280, 470);
+        ctx.lineTo(0, 470);
+        ctx.closePath();
+        ctx.fill();
+
+        const water = ctx.createLinearGradient(0, 430, 0, 720);
+        water.addColorStop(0, "#202337");
+        water.addColorStop(0.55, "#111a27");
+        water.addColorStop(1, "#090e17");
+        ctx.fillStyle = water;
+        ctx.fillRect(0, 430, W, 290);
+
+        ctx.strokeStyle = "rgba(99, 119, 139, .18)";
+        ctx.lineWidth = 2;
+        for (let y = 455; y < 720; y += 38) {
+          ctx.beginPath();
+          for (let x = -30; x < W + 40; x += 40) {
+            const yy = y + Math.sin(x * .018 + y) * 3;
+            if (x === -30) ctx.moveTo(x, yy);
+            else ctx.lineTo(x, yy);
+          }
+          ctx.stroke();
+        }
+
+        ctx.fillStyle = "#271b20";
+        ctx.beginPath();
+        ctx.moveTo(0, 470);
+        ctx.lineTo(185, 455);
+        ctx.lineTo(290, 485);
+        ctx.lineTo(380, 465);
+        ctx.lineTo(485, 505);
+        ctx.lineTo(590, 480);
+        ctx.lineTo(690, 520);
+        ctx.lineTo(790, 495);
+        ctx.lineTo(900, 535);
+        ctx.lineTo(1020, 500);
+        ctx.lineTo(1130, 545);
+        ctx.lineTo(1280, 515);
+        ctx.lineTo(1280, 720);
+        ctx.lineTo(0, 720);
+        ctx.closePath();
+        ctx.fill();
+
+        ctx.fillStyle = "#39242a";
+        ctx.beginPath();
+        ctx.moveTo(0, 515);
+        ctx.lineTo(120, 495);
+        ctx.lineTo(220, 525);
+        ctx.lineTo(325, 505);
+        ctx.lineTo(420, 545);
+        ctx.lineTo(525, 520);
+        ctx.lineTo(625, 560);
+        ctx.lineTo(735, 530);
+        ctx.lineTo(840, 570);
+        ctx.lineTo(945, 540);
+        ctx.lineTo(1050, 580);
+        ctx.lineTo(1155, 548);
+        ctx.lineTo(1280, 585);
+        ctx.lineTo(1280, 720);
+        ctx.lineTo(0, 720);
+        ctx.closePath();
+        ctx.fill();
+
+        drawGlassShard(120, 185, 34, .3);
+        drawGlassShard(275, 335, 46, -.45);
+        drawGlassShard(510, 185, 28, .2);
+        drawGlassShard(910, 200, 38, -.15);
+        drawGlassShard(1180, 325, 48, .4);
+        drawGlassShard(55, 630, 42, -.25);
+        drawGlassShard(1115, 635, 38, .65);
+        drawGlassShard(480, 675, 28, -.6);
+      }
+
+      function drawGlassShard(x, y, size, rotation) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(rotation);
+        const grad = ctx.createLinearGradient(-size, -size, size, size);
+        grad.addColorStop(0, "rgba(205, 80, 174, .55)");
+        grad.addColorStop(.45, "rgba(62, 147, 145, .42)");
+        grad.addColorStop(1, "rgba(25, 18, 31, .2)");
+        ctx.fillStyle = grad;
+        ctx.strokeStyle = "rgba(224, 143, 211, .25)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(0, -size);
+        ctx.lineTo(size * .5, size * .35);
+        ctx.lineTo(0, size);
+        ctx.lineTo(-size * .55, size * .25);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawDock() {
+        ctx.fillStyle = "#4b3028";
+        ctx.fillRect(140, 545, 830, 28);
+        ctx.fillStyle = "#33221f";
+        for (let x = 155; x < 970; x += 56) {
+          ctx.fillRect(x, 548, 5, 22);
+        }
+        ctx.fillStyle = "#5c3d31";
+        ctx.fillRect(155, 570, 800, 8);
+        ctx.fillStyle = "#291d1d";
+        ctx.fillRect(175, 575, 16, 52);
+        ctx.fillRect(915, 575, 16, 52);
+      }
+
+      function drawAnchor(anchor) {
+        ctx.save();
+        ctx.translate(anchor.x, anchor.y);
+        ctx.rotate(anchor.angle);
+        ctx.strokeStyle = "#87909a";
+        ctx.lineWidth = 6;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(0, -22);
+        ctx.lineTo(0, 21);
+        ctx.moveTo(-18, 7);
+        ctx.lineTo(0, 21);
+        ctx.lineTo(18, 7);
+        ctx.moveTo(-10, -14);
+        ctx.lineTo(10, -14);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawChain(points, color = "#aeb6bd") {
+        ctx.save();
+        ctx.strokeStyle = color;
+        ctx.lineWidth = 3;
+        ctx.lineCap = "round";
+        ctx.beginPath();
+        ctx.moveTo(points[0].x, points[0].y);
+        for (let i = 1; i < points.length; i++) {
+          const p = points[i];
+          const prev = points[i - 1];
+          const cx = (prev.x + p.x) / 2;
+          const cy = (prev.y + p.y) / 2 + 8 * Math.sin(i * 2.1);
+          ctx.quadraticCurveTo(prev.x, cy, p.x, p.y);
+        }
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawBarge() {
+        ctx.save();
+        ctx.translate(barge.x, barge.y);
+        ctx.rotate(barge.angle);
+        ctx.fillStyle = "#241a19";
+        ctx.strokeStyle = "#9a7657";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-115, -42);
+        ctx.lineTo(92, -42);
+        ctx.lineTo(122, -10);
+        ctx.lineTo(105, 40);
+        ctx.lineTo(-102, 40);
+        ctx.lineTo(-125, 12);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#5d402e";
+        ctx.fillRect(-83, -25, 155, 22);
+        ctx.fillStyle = "#31201c";
+        ctx.fillRect(-47, -45, 58, 20);
+        ctx.fillStyle = "#b39463";
+        ctx.fillRect(-21, -38, 12, 13);
+        ctx.fillStyle = "#332831";
+        ctx.fillRect(55, -35, 28, 14);
+        ctx.strokeStyle = "#c7a66b";
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.moveTo(-115, 2);
+        ctx.lineTo(111, 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      function drawCapstan(capstan) {
+        ctx.save();
+        ctx.translate(capstan.x, capstan.y);
+        ctx.fillStyle = "#2a1d1b";
+        ctx.beginPath();
+        ctx.ellipse(0, 18, 35, 13, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#5f4030";
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 31, 11, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "#b07a55";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.ellipse(0, 0, 31, 11, 0, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "#936548";
+        ctx.fillRect(-8, -28, 16, 31);
+        ctx.strokeStyle = "#d3a26f";
+        ctx.lineWidth = 5;
+        ctx.beginPath();
+        ctx.moveTo(0, -22);
+        ctx.lineTo(0, 8);
+        ctx.stroke();
+        ctx.save();
+        ctx.rotate(capstan.phase);
+        ctx.strokeStyle = "#d0a570";
+        ctx.lineWidth = 6;
+        ctx.beginPath();
+        ctx.moveTo(-26, 0);
+        ctx.lineTo(26, 0);
+        ctx.moveTo(0, -25);
+        ctx.lineTo(0, 25);
+        ctx.stroke();
+        ctx.restore();
+        ctx.restore();
+      }
+
+      function drawPlayer() {
+        ctx.save();
+        ctx.translate(player.x, player.y);
+        ctx.scale(player.facing, 1);
+        ctx.fillStyle = "rgba(0,0,0,.35)";
+        ctx.beginPath();
+        ctx.ellipse(0, 15, 19, 7, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#18161b";
+        ctx.fillRect(-9, -4, 18, 24);
+        ctx.fillStyle = "#8f4a33";
+        ctx.fillRect(-11, -11, 22, 12);
+        ctx.fillStyle = "#d3a76e";
+        ctx.beginPath();
+        ctx.arc(0, -18, 9, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#2d2630";
+        ctx.beginPath();
+        ctx.arc(0, -21, 10, Math.PI, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = "#b9c7cb";
+        ctx.fillRect(10, -5, 4, 22);
+        ctx.restore();
+      }
+
+      function drawChains() {
+        anchors.forEach((anchor, i) => {
+          const bx = barge.x + (i === 0 || i === 3 ? -95 : 95);
+          const by = barge.y + (i < 2 ? -32 : 32);
+          drawChain([
+            { x: anchor.x, y: anchor.y },
+            { x: (anchor.x + bx) / 2, y: (anchor.y + by) / 2 + 18 },
+            { x: bx, y: by }
+          ], "#7f8991");
+        });
+        capstans.forEach((capstan, i) => {
+          const bx = barge.x + (i === 0 ? -75 : i === 2 ? 75 : 0);
+          const by = barge.y + (i === 1 ? 38 : -38);
+          drawChain([
+            { x: capstan.x, y: capstan.y - 15 },
+            { x: (capstan.x + bx) / 2, y: (capstan.y + by) / 2 - 28 },
+            { x: bx, y: by }
+          ], "#c4aa70");
+        });
+      }
+
+      function drawHud() {
+        ctx.fillStyle = "rgba(8, 7, 11, .82)";
+        roundedRect(22, 22, 370, 72, 10);
+        ctx.fill();
+        ctx.fillStyle = "#d5b273";
+        ctx.font = "bold 22px Arial";
+        ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
+        ctx.fillStyle = "#9d959d";
+        ctx.font = "14px Arial";
+        ctx.fillText("PHASE 1  /  QUARRY SETUP", 42, 76);
+
+        ctx.fillStyle = "rgba(8, 7, 11, .82)";
+        roundedRect(22, H - 62, 680, 42, 8);
+        ctx.fill();
+        ctx.fillStyle = statusTimer > 0 ? "#f2c979" : "#c9c1c7";
+        ctx.font = "15px Arial";
+        ctx.fillText(status, 38, H - 36);
+
+        const nearby = capstans.find(c => distance(player, c) < 82);
+        if (nearby) {
+          ctx.fillStyle = "rgba(213, 178, 115, .95)";
+          ctx.font = "bold 16px Arial";
+          ctx.textAlign = "center";
+          ctx.fillText("E - OPERATE CAPSTAN", nearby.x, nearby.y - 53);
+          ctx.textAlign = "left";
+        }
+      }
+
+      function update(dt) {
+        let dx = 0;
+        let dy = 0;
+        if (keys.w || keys.arrowup) dy -= 1;
+        if (keys.s || keys.arrowdown) dy += 1;
+        if (keys.a || keys.arrowleft) dx -= 1;
+        if (keys.d || keys.arrowright) dx += 1;
+        if (dx || dy) {
+          const length = Math.hypot(dx, dy);
+          dx /= length;
+          dy /= length;
+          player.x = clamp(player.x + dx * player.speed * dt, 24, W - 24);
+          player.y = clamp(player.y + dy * player.speed * dt, 485, H - 24);
+          if (dx) player.facing = dx > 0 ? 1 : -1;
+        }
+
+        const ePressed = !!keys.e;
+        if (ePressed && !eDown) {
+          const nearby = capstans.find(c => distance(player, c) < 82);
+          if (nearby) {
+            nearby.active = 1;
+            nearby.phase += 1.7;
+            barge.targetX = clamp(barge.targetX + (nearby.x < 610 ? -10 : 10), 810, 860);
+            barge.targetY = clamp(barge.targetY + (nearby.x === 610 ? 7 : -4), 285, 315);
+            setStatus("Capstan engaged - anchor tension shifted", 2.2);
+          } else {
+            setStatus("Move closer to a capstan assembly", 1.8);
+          }
+        }
+        eDown = ePressed;
+
+        capstans.forEach(c => {
+          c.active = Math.max(0, c.active - dt * 1.8);
+          c.phase += dt * (c.active > 0 ? 5.5 : .15);
+        });
+        barge.x += (barge.targetX - barge.x) * Math.min(1, dt * 2.2);
+        barge.y += (barge.targetY - barge.y) * Math.min(1, dt * 2.2);
+        barge.angle = -0.08 + Math.sin(performance.now() * .00045) * .018;
+        if (statusTimer > 0) statusTimer -= dt;
+      }
+
+      function render() {
+        drawQuarry();
+        drawDock();
+        anchors.forEach(drawAnchor);
+        drawChains();
+        drawBarge();
+        capstans.forEach(drawCapstan);
+        drawPlayer();
+        drawHud();
+      }
+
+      function frame(now) {
+        const dt = Math.min(.05, (now - lastTime) / 1000);
+        lastTime = now;
+        update(dt);
+        render();
+        requestAnimationFrame(frame);
+      }
+      requestAnimationFrame(frame);
+    })();
+  </script>
+</body>
+</html>
