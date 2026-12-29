@@ -86,12 +86,34 @@
         { x: 1010, y: 290, radius: 72, xForce: -6.5, yForce: -8.5 },
         { x: 825, y: 355, radius: 68, xForce: 9.5, yForce: -6.5 }
       ];
+      const quarryPlatforms = [
+        { x: 170, y: 455, w: 190, h: 48, kind: "stone" },
+        { x: 375, y: 430, w: 155, h: 42, kind: "glass" },
+        { x: 545, y: 465, w: 175, h: 48, kind: "stone" },
+        { x: 735, y: 425, w: 145, h: 42, kind: "glass" },
+        { x: 895, y: 455, w: 180, h: 48, kind: "stone" },
+        { x: 1090, y: 420, w: 150, h: 42, kind: "glass" }
+      ];
+      const platformBridges = [
+        { x1: 360, y1: 455, x2: 375, y2: 430, width: 28, kind: "glass" },
+        { x1: 530, y1: 430, x2: 545, y2: 465, width: 28, kind: "glass" },
+        { x1: 720, y1: 465, x2: 735, y2: 425, width: 28, kind: "stone" },
+        { x1: 880, y1: 425, x2: 895, y2: 455, width: 28, kind: "glass" },
+        { x1: 1075, y1: 455, x2: 1090, y2: 420, width: 28, kind: "stone" }
+      ];
+      const complexEddies = [
+        { x: 745, y: 300, radius: 82, spin: 1, strength: 8 },
+        { x: 875, y: 370, radius: 92, spin: -1, strength: 9 },
+        { x: 1010, y: 315, radius: 78, spin: 1, strength: 7 },
+        { x: 925, y: 245, radius: 68, spin: -1, strength: 6 }
+      ];
       const currentForecast = [
         { label: "EAST GUST", direction: 0, strength: 1 },
         { label: "NORTH EDDY", direction: -Math.PI / 2, strength: 1 },
         { label: "SOUTH SURGE", direction: Math.PI / 2, strength: 1 },
         { label: "WEST SLACK", direction: Math.PI, strength: 1 }
       ];
+      let finalQuarryElapsed = 0;
       const mountPoints = [
         { x: 250, y: 592 },
         { x: 385, y: 592 },
@@ -673,6 +695,76 @@
         drawGlassShard(55, 630, 42, -.25);
         drawGlassShard(1115, 635, 38, .65);
         drawGlassShard(480, 675, 28, -.6);
+      }
+
+      function drawFinalPlatforms() {
+        quarryPlatforms.forEach(platform => {
+          ctx.save();
+          ctx.translate(platform.x, platform.y);
+          ctx.fillStyle = platform.kind === "glass"
+            ? "rgba(74, 125, 133, .72)"
+            : "#3b2928";
+          ctx.strokeStyle = platform.kind === "glass" ? "#8fd1d2" : "#80604e";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.roundRect(-platform.w / 2, -platform.h / 2, platform.w, platform.h, 8);
+          ctx.fill();
+          ctx.stroke();
+          if (platform.kind === "glass") {
+            ctx.strokeStyle = "rgba(229, 174, 218, .45)";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-platform.w * .35, -platform.h * .35);
+            ctx.lineTo(-platform.w * .08, platform.h * .22);
+            ctx.lineTo(platform.w * .18, -platform.h * .18);
+            ctx.lineTo(platform.w * .38, platform.h * .28);
+            ctx.stroke();
+          }
+          ctx.restore();
+        });
+        platformBridges.forEach(bridge => {
+          const dx = bridge.x2 - bridge.x1;
+          const dy = bridge.y2 - bridge.y1;
+          const length = Math.hypot(dx, dy);
+          const angle = Math.atan2(dy, dx);
+          ctx.save();
+          ctx.translate(bridge.x1, bridge.y1);
+          ctx.rotate(angle);
+          ctx.fillStyle = bridge.kind === "glass"
+            ? "rgba(73, 126, 136, .78)"
+            : "#44302c";
+          ctx.strokeStyle = bridge.kind === "glass" ? "#95d5d5" : "#80604e";
+          ctx.lineWidth = 2;
+          ctx.beginPath();
+          ctx.roundRect(0, -bridge.width / 2, length, bridge.width, 6);
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
+      function drawComplexEddies() {
+        complexEddies.forEach((eddy, index) => {
+          ctx.save();
+          ctx.translate(eddy.x, eddy.y);
+          ctx.strokeStyle = "rgba(99, 181, 190, .22)";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([9, 8]);
+          for (let ring = 1; ring <= 3; ring++) {
+            ctx.beginPath();
+            ctx.arc(0, 0, eddy.radius * ring / 3, 0, Math.PI * 2);
+            ctx.stroke();
+          }
+          ctx.rotate(finalQuarryElapsed * .16 * eddy.spin + index);
+          ctx.fillStyle = "rgba(122, 202, 208, .32)";
+          ctx.beginPath();
+          ctx.moveTo(eddy.radius * .55, 0);
+          ctx.lineTo(eddy.radius * .35, -7);
+          ctx.lineTo(eddy.radius * .35, 7);
+          ctx.closePath();
+          ctx.fill();
+          ctx.restore();
+        });
       }
 
       function drawGlassShard(x, y, size, rotation) {
@@ -1299,7 +1391,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 14  /  LEVEL 2 HAUL", 42, 76);
+        ctx.fillText("PHASE 15  /  FINAL QUARRY", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -1349,6 +1441,9 @@
         ctx.fillStyle = "#c9c1c7";
         ctx.font = "12px Arial";
         ctx.fillText(`FOG INTENSITY ${Math.round(fogIntensity * 100)}%`, 760, 246);
+        ctx.fillStyle = "#79d1a2";
+        ctx.font = "bold 12px Arial";
+        ctx.fillText("FINAL QUARRY  /  4 COMPLEX EDDIES", 760, 252);
         const progress = getLevel2Progress();
         ctx.fillStyle = "#f2c979";
         ctx.font = "bold 12px Arial";
@@ -1497,6 +1592,7 @@
       function update(dt) {
         updateFog(dt);
         updateCleavage(dt);
+        finalQuarryElapsed += dt;
         let dx = 0;
         let dy = 0;
         if (keys.w || keys.arrowup) dy -= 1;
@@ -1624,6 +1720,20 @@
             towBarge.vy += zone.yForce * influence * zonePulse * dt * .85;
           }
         });
+        complexEddies.forEach(eddy => {
+          const eddyDx = barge.x - eddy.x;
+          const eddyDy = barge.y - eddy.y;
+          const eddyDistance = Math.hypot(eddyDx, eddyDy) || 1;
+          if (eddyDistance < eddy.radius) {
+            const influence = 1 - eddyDistance / eddy.radius;
+            const tangentX = -eddyDy / eddyDistance * eddy.spin;
+            const tangentY = eddyDx / eddyDistance * eddy.spin;
+            const inwardX = -eddyDx / eddyDistance;
+            const inwardY = -eddyDy / eddyDistance;
+            barge.vx += (tangentX * eddy.strength + inwardX * 2.2) * influence * dt;
+            barge.vy += (tangentY * eddy.strength + inwardY * 2.2) * influence * dt;
+          }
+        });
         cargoBarge.vx += currentX * dt * .42;
         cargoBarge.vy += currentY * dt * .42;
         const towDx = towBarge.x - barge.x;
@@ -1737,6 +1847,8 @@
 
       function render() {
         drawQuarry();
+        drawFinalPlatforms();
+        drawComplexEddies();
         drawCleavagePlanes();
         drawCurrentZones();
         drawLevel1Objects();
