@@ -51,13 +51,18 @@
         x: 1125, y: 345, angle: 0.05, vx: 0, vy: 0, wake: 0
       };
       const current = {
-        x: 11,
-        y: 3.2,
+        x: 15,
+        y: 4.5,
         phase: 0,
         gustPhase: 1.4,
         eddyPhase: 2.7,
         strength: 1
       };
+      let extremeBurst = 0;
+      let extremeBurstTimer = 0;
+      let extremeShear = 0;
+      let extremeReversal = 1;
+      let extremeWarning = 0;
       const levelTarget = { x: 895, y: 320, radius: 16 };
       const level2Targets = [
         { x: 895, y: 320, radius: 24, label: "MAIN" },
@@ -461,14 +466,17 @@
 
       function getLiveCurrent(now = performance.now()) {
         const time = now * .001;
+        extremeShear = Math.sin(time * .31) * 1.35 +
+          Math.sin(time * .83 + current.eddyPhase) * .75;
         const gust = Math.sin(time * .42 + current.gustPhase);
         const eddy = Math.sin(time * .19 + current.eddyPhase);
         const surge = Math.sin(time * .07 + current.phase) * 2.5;
         const direction = Math.atan2(current.y, current.x) +
-          gust * .42 + eddy * .28;
-        const strength = 11 + gust * 4.2 + surge + Math.abs(eddy) * 3.2;
+          gust * .72 + eddy * .48 + extremeShear * .55;
+        const strength = 18 + gust * 7.5 + surge * 2.1 +
+          Math.abs(eddy) * 5.2 + extremeBurst * .55;
         const x = Math.cos(direction) * strength;
-        const y = Math.sin(direction) * strength;
+        const y = Math.sin(direction) * strength * extremeReversal;
         return {
           x,
           y,
@@ -476,8 +484,24 @@
           direction,
           gust,
           eddy,
+          burst: extremeBurst,
+          reversal: extremeReversal,
+          warning: extremeWarning,
+          shear: extremeShear,
           timing: (Math.sin(time * .42 + current.gustPhase) + 1) * .5
         };
+      }
+
+      function updateExtremeCurrent(dt) {
+        extremeBurstTimer -= dt;
+        extremeWarning = Math.max(0, extremeWarning - dt);
+        if (extremeBurstTimer <= 0) {
+          extremeBurstTimer = 4.5 + Math.random() * 5.5;
+          extremeBurst = 7 + Math.random() * 8;
+          extremeReversal = Math.random() > .72 ? -1 : 1;
+          extremeWarning = 1;
+          setStatus("EXTREME CURRENT SURGE - brace chains", 2);
+        }
       }
 
       function ratchetStep(capstan, direction) {
@@ -485,10 +509,12 @@
           setStatus(`NODE ${capstan.node} mount is shattered - relocate with C`, 2);
           return;
         }
+
         if (capstan.adjustments <= 0) {
           setStatus(`NODE ${capstan.node} adjustment budget exhausted`, 1.8);
           return;
         }
+
         const tightening = direction > 0;
         const sequenceValid = validateSequenceStep(capstan, direction);
         if (!sequenceValid) return;
@@ -510,6 +536,7 @@
         } else {
           capstan.tension = safeTension;
         }
+
         if (oldTension === capstan.tension) {
           setStatus(tightening ? "Chain is fully tightened" : "Chain is fully released", 1.6);
           return;
@@ -529,6 +556,14 @@
           `Ratchet ${action} - ${timingText} - tension ${Math.round(capstan.tension)}% - ${capstan.adjustments} adjustments`,
           1.6
         );
+      }
+
+      function applyExtremeCurrent(target, dt, scale) {
+        const live = getLiveCurrent();
+        const gustImpulse = live.gust * live.burst * scale;
+        const shearImpulse = live.shear * live.strength * scale;
+        target.vx += (live.x * scale + gustImpulse + shearImpulse) * dt;
+        target.vy += (live.y * scale - gustImpulse * .45) * dt;
       }
 
       function disengageCapstan() {
@@ -1478,7 +1513,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 16  /  ADVANCED COORDINATION", 42, 76);
+        ctx.fillText("PHASE 17  /  EXTREME CURRENT", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -1504,6 +1539,15 @@
           live.timing > .72 ? "RATCHET WINDOW: favorable" : "RATCHET WINDOW: hold / brace",
           760,
           108
+        );
+        ctx.fillStyle = live.warning > 0 ? "#e0bd77" : "#79d1a2";
+        ctx.font = "bold 12px Arial";
+        ctx.fillText(
+          live.warning > 0
+            ? "CURRENT SURGE WARNING - brace chains"
+            : `EXTREME CURRENT  BURST ${Math.round(live.burst)}  REVERSAL ${live.reversal}`,
+          760,
+          158
         );
         const targetDx = levelTarget.x - barge.x;
         const targetDy = levelTarget.y - barge.y;
@@ -1692,6 +1736,7 @@
       function update(dt) {
         updateFog(dt);
         updateCleavage(dt);
+        updateExtremeCurrent(dt);
         sequenceWindow = Math.max(0, sequenceWindow - dt * 2);
         sequenceFlash = Math.max(0, sequenceFlash - dt * 3);
         finalQuarryElapsed += dt;
@@ -1811,8 +1856,7 @@
         const liveCurrent = getLiveCurrent();
         const currentX = liveCurrent.x;
         const currentY = liveCurrent.y;
-        towBarge.vx += currentX * dt * .55;
-        towBarge.vy += currentY * dt * .55;
+        applyExtremeCurrent(towBarge, dt, .55);
         currentZones.forEach((zone, index) => {
           const zoneDistance = Math.hypot(towBarge.x - zone.x, towBarge.y - zone.y);
           if (zoneDistance < zone.radius) {
@@ -1836,8 +1880,7 @@
             barge.vy += (tangentY * eddy.strength + inwardY * 2.2) * influence * dt;
           }
         });
-        cargoBarge.vx += currentX * dt * .42;
-        cargoBarge.vy += currentY * dt * .42;
+        applyExtremeCurrent(cargoBarge, dt, .42);
         const towDx = towBarge.x - barge.x;
         const towDy = towBarge.y - barge.y;
         const towDistance = Math.hypot(towDx, towDy) || 1;
@@ -1862,8 +1905,7 @@
           cargoBarge.vx -= cargoSpringX * dt * 1.2;
           cargoBarge.vy -= cargoSpringY * dt * 1.2;
         }
-        barge.vx += currentX * dt * .75;
-        barge.vy += currentY * dt * .75;
+        applyExtremeCurrent(barge, dt, .75);
         currentZones.forEach((zone, index) => {
           const zoneDistance = Math.hypot(barge.x - zone.x, barge.y - zone.y);
           if (zoneDistance < zone.radius) {
