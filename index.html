@@ -39,7 +39,9 @@
       const player = {
         x: 225, y: 575, r: 18, speed: 185, facing: 1, vx: 0, vy: 0
       };
-      const barge = { x: 835, y: 300, targetX: 835, targetY: 300, angle: -0.08 };
+      const barge = {
+        x: 835, y: 300, targetX: 835, targetY: 300, angle: -0.08, vx: 0, vy: 0
+      };
       const capstans = [
         { x: 385, y: 592, radius: 31, phase: 0, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
         { x: 610, y: 620, radius: 31, phase: 1.8, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
@@ -50,6 +52,11 @@
         { x: 1165, y: 405, angle: -0.4 },
         { x: 1060, y: 560, angle: 0.7 },
         { x: 650, y: 155, angle: -0.2 }
+      ];
+      const chainStates = [
+        { baseLength: 0, desiredLength: 0, payout: 0, snap: 0 },
+        { baseLength: 0, desiredLength: 0, payout: 0, snap: 0 },
+        { baseLength: 0, desiredLength: 0, payout: 0, snap: 0 }
       ];
       let status = "WASD / ARROWS: move  |  E: engage  |  R/Q: ratchet tighten/release";
       let statusTimer = 0;
@@ -62,6 +69,7 @@
       let hoveredCapstan = null;
       let selectedCapstan = null;
       const pointer = { x: 0, y: 0, inside: false };
+      initializeChainStates();
 
       window.addEventListener("keydown", event => {
         const key = event.key.toLowerCase();
@@ -149,6 +157,21 @@
         return Math.hypot(a.x - b.x, a.y - b.y);
       }
 
+      function getBargeAttachment(index) {
+        return {
+          x: barge.x + (index === 0 ? -75 : index === 2 ? 75 : 0),
+          y: barge.y + (index === 1 ? 38 : -38)
+        };
+      }
+
+      function initializeChainStates() {
+        capstans.forEach((capstan, index) => {
+          const attachment = getBargeAttachment(index);
+          chainStates[index].baseLength = distance(capstan, attachment);
+          chainStates[index].desiredLength = chainStates[index].baseLength;
+        });
+      }
+
       function operateCapstan(capstan) {
         selectedCapstan = capstan;
         capstan.active = 1;
@@ -164,6 +187,7 @@
           return;
         }
         capstan.ratchetStep += direction;
+        chainStates[capstans.indexOf(capstan)].payout -= direction * 7;
         capstan.phase += direction * Math.PI / 4;
         capstan.active = 1;
         capstan.ratchetFlash = 1;
@@ -415,36 +439,61 @@
       }
 
       function drawChain(points, color = "#aeb6bd") {
+        drawLinkedChain(points[0], points[points.length - 1], 35, 14, color);
+      }
+
+      function drawLinkedChain(start, end, tension, linkCount, color = "#c4aa70") {
+        const dx = end.x - start.x;
+        const dy = end.y - start.y;
+        const distance = Math.hypot(dx, dy) || 1;
+        const nx = -dy / distance;
+        const ny = dx / distance;
+        const sag = 42 * (1 - tension / 100);
+        const points = [];
+        for (let i = 0; i <= linkCount; i++) {
+          const t = i / linkCount;
+          const curve = Math.sin(t * Math.PI) * sag;
+          points.push({
+            x: start.x + dx * t + nx * curve,
+            y: start.y + dy * t + ny * curve
+          });
+        }
         ctx.save();
         ctx.strokeStyle = color;
-        ctx.lineWidth = 3;
+        ctx.fillStyle = color;
+        ctx.lineWidth = tension > 72 ? 3.5 : 2.5;
         ctx.lineCap = "round";
         ctx.beginPath();
         ctx.moveTo(points[0].x, points[0].y);
         for (let i = 1; i < points.length; i++) {
-          const p = points[i];
-          const prev = points[i - 1];
-          const cx = (prev.x + p.x) / 2;
-          const cy = (prev.y + p.y) / 2 + 8 * Math.sin(i * 2.1);
-          ctx.quadraticCurveTo(prev.x, cy, p.x, p.y);
+          ctx.lineTo(points[i].x, points[i].y);
         }
-
-        function drawTensionChain(points, tension) {
-          const sag = 42 * (1 - tension / 100);
+        ctx.stroke();
+        for (let i = 1; i < points.length - 1; i += 2) {
+          const p = points[i];
+          const next = points[i + 1] || p;
+          const angle = Math.atan2(next.y - p.y, next.x - p.x);
           ctx.save();
-          ctx.strokeStyle = tension > 72 ? "#e0bd77" : "#c4aa70";
-          ctx.lineWidth = tension > 72 ? 4 : 3;
-          ctx.lineCap = "round";
+          ctx.translate(p.x, p.y);
+          ctx.rotate(angle);
+          ctx.strokeStyle = tension > 72 ? "#e0bd77" : color;
+          ctx.lineWidth = 2;
           ctx.beginPath();
-          ctx.moveTo(points[0].x, points[0].y);
-          const cx = (points[0].x + points[2].x) / 2;
-          const cy = (points[0].y + points[2].y) / 2 + sag;
-          ctx.quadraticCurveTo(cx, cy, points[2].x, points[2].y);
+          ctx.ellipse(0, 0, 5.2, 2.7, 0, 0, Math.PI * 2);
           ctx.stroke();
           ctx.restore();
         }
-        ctx.stroke();
         ctx.restore();
+      }
+
+      function drawTensionChain(points, tension) {
+        drawLinkedChain(
+          points[0],
+          points[points.length - 1],
+          tension,
+          18,
+          tension > 72 ? "#e0bd77" : "#c4aa70"
+        );
       }
 
       function drawBarge() {
@@ -593,12 +642,11 @@
           ], "#7f8991");
         });
         capstans.forEach((capstan, i) => {
-          const bx = barge.x + (i === 0 ? -75 : i === 2 ? 75 : 0);
-          const by = barge.y + (i === 1 ? 38 : -38);
+          const attachment = getBargeAttachment(i);
           drawTensionChain([
             { x: capstan.x, y: capstan.y - 15 },
-            { x: (capstan.x + bx) / 2, y: (capstan.y + by) / 2 - 28 },
-            { x: bx, y: by }
+            { x: (capstan.x + attachment.x) / 2, y: (capstan.y + attachment.y) / 2 - 28 },
+            attachment
           ], capstan.tension);
         });
       }
@@ -612,7 +660,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 3  /  RATCHET CAPSTANS", 42, 76);
+        ctx.fillText("PHASE 4  /  ANCHOR CHAIN SYSTEM", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -714,11 +762,29 @@
           c.ratchetFlash = Math.max(0, c.ratchetFlash - dt * 3);
           c.phase += dt * (c.active > 0 ? 0 : .15);
         });
-        const totalTension = capstans.reduce((sum, c) => sum + c.tension, 0);
-        barge.targetX = clamp(835 + (totalTension - 105) * .12, 810, 870);
-        barge.targetY = clamp(300 + (totalTension - 105) * .025, 285, 315);
-        barge.x += (barge.targetX - barge.x) * Math.min(1, dt * 2.2);
-        barge.y += (barge.targetY - barge.y) * Math.min(1, dt * 2.2);
+        capstans.forEach((capstan, index) => {
+          const state = chainStates[index];
+          const attachment = getBargeAttachment(index);
+          const actualLength = distance(capstan, attachment);
+          state.desiredLength = state.baseLength + state.payout;
+          if (actualLength > state.desiredLength) {
+            const force = (actualLength - state.desiredLength) * .45;
+            const dx = (capstan.x - attachment.x) / actualLength;
+            const dy = (capstan.y - attachment.y) / actualLength;
+            barge.vx += dx * force * dt * 1.1;
+            barge.vy += dy * force * dt * 1.1;
+            state.snap = Math.min(1, force / 7);
+          } else {
+            state.snap = Math.max(0, state.snap - dt * 2);
+          }
+        });
+        const damping = Math.exp(-1.2 * dt);
+        barge.vx *= damping;
+        barge.vy *= damping;
+        barge.x = clamp(barge.x + barge.vx * dt, 750, 900);
+        barge.y = clamp(barge.y + barge.vy * dt, 250, 350);
+        if (barge.x === 750 || barge.x === 900) barge.vx *= -.35;
+        if (barge.y === 250 || barge.y === 350) barge.vy *= -.35;
         barge.angle = -0.08 + Math.sin(performance.now() * .00045) * .018;
         if (statusTimer > 0) statusTimer -= dt;
       }
