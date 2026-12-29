@@ -42,26 +42,35 @@
       const barge = {
         x: 835, y: 300, angle: -0.08, vx: 0, vy: 0, wake: 0
       };
+      const towBarge = {
+        x: 1035, y: 325, angle: 0.03, vx: 0, vy: 0, wake: 0
+      };
       const current = {
-        x: 8,
-        y: 2.2,
+        x: 11,
+        y: 3.2,
         phase: 0
       };
       const levelTarget = { x: 875, y: 315, radius: 42 };
       const obstacles = [
         { x: 790, y: 265, radius: 24, kind: "shoal" },
         { x: 965, y: 400, radius: 27, kind: "shoal" },
-        { x: 830, y: 210, radius: 22, kind: "quay" }
+        { x: 830, y: 210, radius: 22, kind: "quay" },
+        { x: 985, y: 250, radius: 24, kind: "shoal" },
+        { x: 880, y: 390, radius: 20, kind: "quay" }
       ];
       const currentZones = [
         { x: 790, y: 300, radius: 72, xForce: -3.5, yForce: 5.5 },
         { x: 875, y: 285, radius: 74, xForce: 5.5, yForce: -4.5 },
-        { x: 930, y: 335, radius: 65, xForce: 7.5, yForce: 3.5 }
+        { x: 930, y: 335, radius: 65, xForce: 7.5, yForce: 3.5 },
+        { x: 1010, y: 290, radius: 72, xForce: -6.5, yForce: -8.5 },
+        { x: 825, y: 355, radius: 68, xForce: 9.5, yForce: -6.5 }
       ];
       const capstans = [
+        { x: 250, y: 592, radius: 31, phase: 0.6, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
         { x: 385, y: 592, radius: 31, phase: 0, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
         { x: 610, y: 620, radius: 31, phase: 1.8, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
-        { x: 835, y: 592, radius: 31, phase: 3.2, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 }
+        { x: 835, y: 592, radius: 31, phase: 3.2, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
+        { x: 960, y: 615, radius: 31, phase: 4.1, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 }
       ];
       const anchors = [
         { x: 1045, y: 155, angle: 0.3 },
@@ -70,6 +79,8 @@
         { x: 650, y: 155, angle: -0.2 }
       ];
       const chainStates = [
+        { baseLength: 0, desiredLength: 0, payout: 0, snap: 0 },
+        { baseLength: 0, desiredLength: 0, payout: 0, snap: 0 },
         { baseLength: 0, desiredLength: 0, payout: 0, snap: 0 },
         { baseLength: 0, desiredLength: 0, payout: 0, snap: 0 },
         { baseLength: 0, desiredLength: 0, payout: 0, snap: 0 }
@@ -191,9 +202,10 @@
       }
 
       function getBargeAttachment(index) {
+        const targetBarge = index >= 3 ? towBarge : barge;
         return {
-          x: barge.x + (index === 0 ? -75 : index === 2 ? 75 : 0),
-          y: barge.y + (index === 1 ? 38 : -38)
+          x: targetBarge.x + (index === 0 || index === 3 ? -75 : index === 2 || index === 4 ? 75 : 0),
+          y: targetBarge.y + (index === 1 ? 38 : -38)
         };
       }
 
@@ -236,18 +248,19 @@
           return;
         }
 
-        function completeLevel1() {
-          if (levelCompleted) return;
-          levelCompleted = true;
-          level2Unlocked = true;
-          try {
-            localStorage.setItem("obsidianCapstanLevel2Unlocked", "true");
-          } catch (error) {
-            setStatus("Level 2 unlocked for this session; save unavailable", 3);
-          }
-        }
         selectedCapstan = null;
         setStatus("Capstan disengaged", 1.4);
+      }
+
+      function completeLevel1() {
+        if (levelCompleted) return;
+        levelCompleted = true;
+        level2Unlocked = true;
+        try {
+          localStorage.setItem("obsidianCapstanLevel2Unlocked", "true");
+        } catch (error) {
+          setStatus("Level 2 unlocked for this session; save unavailable", 3);
+        }
       }
 
       function roundedRect(x, y, w, h, r) {
@@ -626,6 +639,38 @@
         ctx.restore();
       }
 
+      function drawTowBarge() {
+        ctx.save();
+        ctx.translate(towBarge.x, towBarge.y);
+        ctx.rotate(towBarge.angle);
+        ctx.fillStyle = "#2a1d1d";
+        ctx.strokeStyle = "#a68162";
+        ctx.lineWidth = 4;
+        ctx.beginPath();
+        ctx.moveTo(-95, -34);
+        ctx.lineTo(78, -34);
+        ctx.lineTo(105, -8);
+        ctx.lineTo(88, 34);
+        ctx.lineTo(-84, 34);
+        ctx.lineTo(-105, 8);
+        ctx.closePath();
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = "#54382d";
+        ctx.fillRect(-62, -20, 120, 18);
+        ctx.restore();
+      }
+
+      function drawTowChain() {
+        drawLinkedChain(
+          { x: barge.x + 112, y: barge.y },
+          { x: towBarge.x - 103, y: towBarge.y },
+          78,
+          14,
+          "#d0b16f"
+        );
+      }
+
       function drawCurrentWake() {
         ctx.save();
         ctx.strokeStyle = "rgba(120, 171, 184, .18)";
@@ -781,7 +826,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("LEVEL 1  /  SHIFTING CURRENT", 42, 76);
+        ctx.fillText("PHASE 8  /  VOLCANIC GLASS QUARRY", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -954,8 +999,30 @@
           }
         });
         current.phase += dt * .32;
-        const currentX = current.x + Math.sin(current.phase) * 1.8;
-        const currentY = current.y + Math.cos(current.phase * .7) * .65;
+        const currentX = current.x + Math.sin(current.phase) * 2.8;
+        const currentY = current.y + Math.cos(current.phase * .7) * 1.1;
+        towBarge.vx += currentX * dt * .55;
+        towBarge.vy += currentY * dt * .55;
+        currentZones.forEach(zone => {
+          const zoneDistance = Math.hypot(towBarge.x - zone.x, towBarge.y - zone.y);
+          if (zoneDistance < zone.radius) {
+            const influence = 1 - zoneDistance / zone.radius;
+            towBarge.vx += zone.xForce * influence * dt * .85;
+            towBarge.vy += zone.yForce * influence * dt * .85;
+          }
+        });
+        const towDx = towBarge.x - barge.x;
+        const towDy = towBarge.y - barge.y;
+        const towDistance = Math.hypot(towDx, towDy) || 1;
+        const towStretch = towDistance - 215;
+        if (towStretch > 0) {
+          const springX = towDx / towDistance * towStretch * .25;
+          const springY = towDy / towDistance * towStretch * .25;
+          barge.vx += springX * dt * 1.4;
+          barge.vy += springY * dt * 1.4;
+          towBarge.vx -= springX * dt * 1.4;
+          towBarge.vy -= springY * dt * 1.4;
+        }
         barge.vx += currentX * dt * .75;
         barge.vy += currentY * dt * .75;
         currentZones.forEach(zone => {
@@ -969,6 +1036,8 @@
         const waterDrag = Math.exp(-.55 * dt);
         barge.vx *= waterDrag;
         barge.vy *= waterDrag;
+        towBarge.vx *= Math.exp(-.48 * dt);
+        towBarge.vy *= Math.exp(-.48 * dt);
         const speed = Math.hypot(barge.vx, barge.vy);
         barge.wake = Math.min(1, speed / 18);
         const bob = Math.sin(performance.now() * .0017) * 1.8;
@@ -996,6 +1065,11 @@
         });
         if (barge.x === 750 || barge.x === 900) barge.vx *= -.35;
         if (barge.y === 250 || barge.y === 350) barge.vy *= -.35;
+        towBarge.x = clamp(towBarge.x + towBarge.vx * dt, 910, 1080);
+        towBarge.y = clamp(towBarge.y + towBarge.vy * dt, 230, 430);
+        if (towBarge.x === 910 || towBarge.x === 1080) towBarge.vx *= -.35;
+        if (towBarge.y === 230 || towBarge.y === 430) towBarge.vy *= -.35;
+        towBarge.angle = .03 + Math.atan2(towBarge.vy, towBarge.vx + 8) * .035;
         barge.angle = -0.08 + Math.sin(performance.now() * .00045) * .018 +
           Math.atan2(barge.vy, barge.vx + 8) * .035;
         const targetDistance = Math.hypot(barge.x - levelTarget.x, barge.y - levelTarget.y);
@@ -1011,6 +1085,8 @@
         anchors.forEach(drawAnchor);
         drawChains();
         drawBarge();
+        drawTowChain();
+        drawTowBarge();
         drawCurrentWake();
         capstans.forEach(drawCapstan);
         capstans.forEach(drawRatchet);
