@@ -36,7 +36,9 @@
       const W = 1280;
       const H = 720;
       const keys = {};
-      const player = { x: 225, y: 575, r: 18, speed: 185, facing: 1 };
+      const player = {
+        x: 225, y: 575, r: 18, speed: 185, facing: 1, vx: 0, vy: 0
+      };
       const barge = { x: 835, y: 300, targetX: 835, targetY: 300, angle: -0.08 };
       const capstans = [
         { x: 385, y: 592, radius: 31, phase: 0, active: 0 },
@@ -49,10 +51,13 @@
         { x: 1060, y: 560, angle: 0.7 },
         { x: 650, y: 155, angle: -0.2 }
       ];
-      let status = "WASD / ARROWS: move  |  E: operate nearby capstan";
+      let status = "WASD / ARROWS: move  |  Mouse: click to move / capstan  |  E: operate";
       let statusTimer = 0;
       let lastTime = performance.now();
       let eDown = false;
+      let moveTarget = null;
+      let hoveredCapstan = null;
+      const pointer = { x: 0, y: 0, inside: false };
 
       window.addEventListener("keydown", event => {
         const key = event.key.toLowerCase();
@@ -63,6 +68,52 @@
       });
       window.addEventListener("keyup", event => {
         keys[event.key.toLowerCase()] = false;
+      });
+
+      function canvasPoint(event) {
+        const rect = canvas.getBoundingClientRect();
+        return {
+          x: (event.clientX - rect.left) * W / rect.width,
+          y: (event.clientY - rect.top) * H / rect.height
+        };
+      }
+
+      canvas.addEventListener("pointermove", event => {
+        const point = canvasPoint(event);
+        pointer.x = point.x;
+        pointer.y = point.y;
+        pointer.inside = true;
+        hoveredCapstan = capstans.find(c => distance(point, c) < 48) || null;
+        canvas.style.cursor = hoveredCapstan ? "pointer" : "crosshair";
+      });
+      canvas.addEventListener("pointerleave", () => {
+        pointer.inside = false;
+        hoveredCapstan = null;
+        canvas.style.cursor = "default";
+      });
+      canvas.addEventListener("pointerdown", event => {
+        if (event.button !== 0) return;
+        const point = canvasPoint(event);
+        const capstan = capstans.find(c => distance(point, c) < 48);
+        if (capstan) {
+          if (distance(player, capstan) < 82) {
+            operateCapstan(capstan);
+          } else {
+            moveTarget = {
+              x: capstan.x,
+              y: clamp(capstan.y - 55, 485, H - 24),
+              capstan
+            };
+            setStatus("Moving to vitric-edge capstan", 1.5);
+          }
+        } else {
+          moveTarget = {
+            x: clamp(point.x, 24, W - 24),
+            y: clamp(point.y, 485, H - 24),
+            capstan: null
+          };
+          setStatus("Mouse move target set", 1);
+        }
       });
 
       function setStatus(text, seconds = 2) {
@@ -76,6 +127,14 @@
 
       function distance(a, b) {
         return Math.hypot(a.x - b.x, a.y - b.y);
+      }
+
+      function operateCapstan(capstan) {
+        capstan.active = 1;
+        capstan.phase += 1.7;
+        barge.targetX = clamp(barge.targetX + (capstan.x < 610 ? -10 : 10), 810, 860);
+        barge.targetY = clamp(barge.targetY + (capstan.x === 610 ? 7 : -4), 285, 315);
+        setStatus("Vitric-edge capstan engaged - anchor tension shifted", 2.2);
       }
 
       function roundedRect(x, y, w, h, r) {
@@ -402,6 +461,18 @@
         ctx.restore();
       }
 
+      function drawCapstanHover() {
+        if (!hoveredCapstan) return;
+        ctx.save();
+        ctx.strokeStyle = "rgba(242, 201, 121, .9)";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([7, 6]);
+        ctx.beginPath();
+        ctx.arc(hoveredCapstan.x, hoveredCapstan.y, 49, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
       function drawPlayer() {
         ctx.save();
         ctx.translate(player.x, player.y);
@@ -457,7 +528,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 1  /  QUARRY SETUP", 42, 76);
+        ctx.fillText("PHASE 2  /  PLAYER CONTROLS", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -465,6 +536,10 @@
         ctx.fillStyle = statusTimer > 0 ? "#f2c979" : "#c9c1c7";
         ctx.font = "15px Arial";
         ctx.fillText(status, 38, H - 36);
+
+        ctx.fillStyle = "rgba(190, 180, 186, .8)";
+        ctx.font = "12px Arial";
+        ctx.fillText("MOUSE: click ground to move  |  click capstan to approach / engage", 760, H - 36);
 
         const nearby = capstans.find(c => distance(player, c) < 82);
         if (nearby) {
@@ -474,6 +549,7 @@
           ctx.fillText("E - OPERATE CAPSTAN", nearby.x, nearby.y - 53);
           ctx.textAlign = "left";
         }
+        drawCapstanHover();
       }
 
       function update(dt) {
@@ -483,24 +559,47 @@
         if (keys.s || keys.arrowdown) dy += 1;
         if (keys.a || keys.arrowleft) dx -= 1;
         if (keys.d || keys.arrowright) dx += 1;
+        const keyboardActive = dx !== 0 || dy !== 0;
+        if (keyboardActive) moveTarget = null;
         if (dx || dy) {
           const length = Math.hypot(dx, dy);
           dx /= length;
           dy /= length;
-          player.x = clamp(player.x + dx * player.speed * dt, 24, W - 24);
-          player.y = clamp(player.y + dy * player.speed * dt, 485, H - 24);
           if (dx) player.facing = dx > 0 ? 1 : -1;
         }
+
+        let desiredVx = dx * player.speed;
+        let desiredVy = dy * player.speed;
+        if (!keyboardActive && moveTarget) {
+          const targetDx = moveTarget.x - player.x;
+          const targetDy = moveTarget.y - player.y;
+          const targetDistance = Math.hypot(targetDx, targetDy);
+          if (targetDistance > 5) {
+            const arrivalScale = Math.min(1, targetDistance / 55);
+            desiredVx = targetDx / targetDistance * player.speed * arrivalScale;
+            desiredVy = targetDy / targetDistance * player.speed * arrivalScale;
+          } else {
+            desiredVx = 0;
+            desiredVy = 0;
+            if (moveTarget.capstan) {
+              operateCapstan(moveTarget.capstan);
+            }
+            moveTarget = null;
+          }
+        }
+
+        const acceleration = keyboardActive || moveTarget ? 8 : 14;
+        const blend = 1 - Math.exp(-acceleration * dt);
+        player.vx += (desiredVx - player.vx) * blend;
+        player.vy += (desiredVy - player.vy) * blend;
+        player.x = clamp(player.x + player.vx * dt, 24, W - 24);
+        player.y = clamp(player.y + player.vy * dt, 485, H - 24);
 
         const ePressed = !!keys.e;
         if (ePressed && !eDown) {
           const nearby = capstans.find(c => distance(player, c) < 82);
           if (nearby) {
-            nearby.active = 1;
-            nearby.phase += 1.7;
-            barge.targetX = clamp(barge.targetX + (nearby.x < 610 ? -10 : 10), 810, 860);
-            barge.targetY = clamp(barge.targetY + (nearby.x === 610 ? 7 : -4), 285, 315);
-            setStatus("Capstan engaged - anchor tension shifted", 2.2);
+            operateCapstan(nearby);
           } else {
             setStatus("Move closer to a capstan assembly", 1.8);
           }
