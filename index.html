@@ -82,6 +82,24 @@
         { label: "SOUTH SURGE", direction: Math.PI / 2, strength: 1 },
         { label: "WEST SLACK", direction: Math.PI, strength: 1 }
       ];
+      const mountPoints = [
+        { x: 250, y: 592 },
+        { x: 385, y: 592 },
+        { x: 610, y: 620 },
+        { x: 835, y: 592 },
+        { x: 960, y: 615 }
+      ];
+      const cleavagePlanes = [
+        { x: 250, y: 592, radius: 48, kind: "mount", state: "stable", timer: 0, cycle: 11 },
+        { x: 385, y: 592, radius: 48, kind: "mount", state: "stable", timer: 1.2, cycle: 12 },
+        { x: 610, y: 620, radius: 48, kind: "mount", state: "stable", timer: 2.4, cycle: 13 },
+        { x: 835, y: 592, radius: 48, kind: "mount", state: "stable", timer: 3.6, cycle: 14 },
+        { x: 960, y: 615, radius: 48, kind: "mount", state: "stable", timer: 4.8, cycle: 15 },
+        { x: 790, y: 280, radius: 58, kind: "water", state: "stable", timer: 0.7, cycle: 12 },
+        { x: 875, y: 350, radius: 62, kind: "water", state: "stable", timer: 2.1, cycle: 13 },
+        { x: 965, y: 290, radius: 55, kind: "water", state: "stable", timer: 3.4, cycle: 14 }
+      ];
+      let cleavageElapsed = 0;
       const capstans = [
         { x: 250, y: 592, radius: 31, phase: 0.6, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 1, role: "main", adjustments: 8, health: 100 },
         { x: 385, y: 592, radius: 31, phase: 0, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 2, role: "main", adjustments: 8, health: 100 },
@@ -111,6 +129,7 @@
       let xDown = false;
       let enterDown = false;
       let tabDown = false;
+      let cDown = false;
       let moveTarget = null;
       let hoveredCapstan = null;
       let selectedCapstan = null;
@@ -265,6 +284,79 @@
         return "SAFE";
       }
 
+      function updateCleavage(dt) {
+        cleavageElapsed += dt;
+        cleavagePlanes.forEach((plane, index) => {
+          plane.timer += dt;
+          const phase = plane.timer % plane.cycle;
+          const crackStart = plane.cycle - 3.2;
+          const shatterStart = plane.cycle - 1.2;
+          plane.state = phase < crackStart
+            ? "stable"
+            : phase < shatterStart
+              ? "cracking"
+              : "shattered";
+          plane.flash = phase > shatterStart
+            ? Math.sin(cleavageElapsed * 12 + index) * .5 + .5
+            : 0;
+        });
+        capstans.forEach(capstan => {
+          const mountPlane = cleavagePlanes.find(plane =>
+            plane.kind === "mount" &&
+            Math.hypot(capstan.x - plane.x, capstan.y - plane.y) < 42
+          );
+          capstan.unstable = !!mountPlane && mountPlane.state === "shattered";
+        });
+      }
+
+      function relocateSelectedCapstan() {
+        if (!selectedCapstan) {
+          setStatus("Engage a capstan node before relocating", 1.8);
+          return;
+        }
+        if (distance(player, selectedCapstan) >= 82) {
+          setStatus("Move closer to the selected capstan to relocate", 1.8);
+          return;
+        }
+        if (selectedCapstan.adjustments < 2) {
+          setStatus("Relocation requires 2 adjustments", 1.8);
+          return;
+        }
+        const currentIndex = mountPoints.findIndex(point =>
+          Math.hypot(selectedCapstan.x - point.x, selectedCapstan.y - point.y) < 25
+        );
+        let targetIndex = -1;
+        for (let step = 1; step <= mountPoints.length; step++) {
+          const candidate = (Math.max(0, currentIndex) + step) % mountPoints.length;
+          const plane = cleavagePlanes.find(p =>
+            p.kind === "mount" &&
+            Math.hypot(p.x - mountPoints[candidate].x, p.y - mountPoints[candidate].y) < 20
+          );
+          const occupied = capstans.some(c =>
+            c !== selectedCapstan &&
+            Math.hypot(c.x - mountPoints[candidate].x, c.y - mountPoints[candidate].y) < 25
+          );
+          if (plane && plane.state === "stable" && !occupied) {
+            targetIndex = candidate;
+            break;
+          }
+        }
+        if (targetIndex < 0) {
+          setStatus("No safe mount point available", 1.8);
+          return;
+        }
+        const index = capstans.indexOf(selectedCapstan);
+        selectedCapstan.x = mountPoints[targetIndex].x;
+        selectedCapstan.y = mountPoints[targetIndex].y;
+        selectedCapstan.adjustments -= 2;
+        selectedCapstan.health = clamp(selectedCapstan.health - 5, 0, 100);
+        chainStates[index].payout = 0;
+        const attachment = getBargeAttachment(index);
+        chainStates[index].baseLength = distance(selectedCapstan, attachment);
+        chainStates[index].desiredLength = chainStates[index].baseLength;
+        setStatus(`NODE ${selectedCapstan.node} relocated to safe mount`, 2);
+      }
+
       function getLiveCurrent(now = performance.now()) {
         const time = now * .001;
         const gust = Math.sin(time * .42 + current.gustPhase);
@@ -287,6 +379,10 @@
       }
 
       function ratchetStep(capstan, direction) {
+        if (capstan.unstable) {
+          setStatus(`NODE ${capstan.node} mount is shattered - relocate with C`, 2);
+          return;
+        }
         if (capstan.adjustments <= 0) {
           setStatus(`NODE ${capstan.node} adjustment budget exhausted`, 1.8);
           return;
@@ -572,6 +668,61 @@
             ctx.roundRect(-obstacle.radius, -10, obstacle.radius * 2, 20, 5);
           }
 
+          function drawCleavagePlanes() {
+            cleavagePlanes.forEach(plane => {
+              ctx.save();
+              ctx.translate(plane.x, plane.y);
+              ctx.fillStyle = plane.state === "shattered"
+                ? "rgba(35, 27, 35, .7)"
+                : plane.state === "cracking"
+                  ? "rgba(117, 88, 120, .62)"
+                  : "rgba(83, 139, 145, .38)";
+              ctx.strokeStyle = plane.state === "shattered"
+                ? "#4a4148"
+                : plane.state === "cracking"
+                  ? "#e0bd77"
+                  : "#88bbc1";
+              ctx.lineWidth = plane.state === "cracking" ? 3 : 2;
+              ctx.beginPath();
+              ctx.moveTo(-plane.radius * .85, 8);
+              ctx.lineTo(-plane.radius * .35, -plane.radius * .65);
+              ctx.lineTo(plane.radius * .25, -plane.radius * .72);
+              ctx.lineTo(plane.radius * .9, 6);
+              ctx.lineTo(plane.radius * .45, plane.radius * .55);
+              ctx.lineTo(-plane.radius * .55, plane.radius * .48);
+              ctx.closePath();
+              ctx.fill();
+              ctx.stroke();
+              if (plane.state === "cracking") {
+                ctx.strokeStyle = "#fff1bd";
+                ctx.lineWidth = 2;
+                ctx.beginPath();
+                ctx.moveTo(-20, -35);
+                ctx.lineTo(2, -8);
+                ctx.lineTo(-8, 14);
+                ctx.lineTo(22, 38);
+                ctx.moveTo(15, -38);
+                ctx.lineTo(-2, -8);
+                ctx.lineTo(28, 8);
+                ctx.stroke();
+              }
+              if (plane.state === "shattered") {
+                ctx.fillStyle = "#8b6b83";
+                for (let i = 0; i < 7; i++) {
+                  const angle = i * 0.9 + plane.flash;
+                  const radius = 18 + (i % 3) * 11;
+                  ctx.beginPath();
+                  ctx.moveTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+                  ctx.lineTo(Math.cos(angle + .35) * (radius + 8), Math.sin(angle + .35) * (radius + 8));
+                  ctx.lineTo(Math.cos(angle + .7) * radius, Math.sin(angle + .7) * radius);
+                  ctx.closePath();
+                  ctx.fill();
+                }
+              }
+              ctx.restore();
+            });
+          }
+
           ctx.fill();
           ctx.stroke();
           ctx.restore();
@@ -640,6 +791,61 @@
         ctx.fillStyle = `rgba(225, 231, 231, ${targetFog * .55})`;
         ctx.fillRect(0, 0, W, H);
         ctx.restore();
+      }
+
+      function drawCleavagePlanes() {
+        cleavagePlanes.forEach(plane => {
+          ctx.save();
+          ctx.translate(plane.x, plane.y);
+          ctx.fillStyle = plane.state === "shattered"
+            ? "rgba(35, 27, 35, .7)"
+            : plane.state === "cracking"
+              ? "rgba(117, 88, 120, .62)"
+              : "rgba(83, 139, 145, .38)";
+          ctx.strokeStyle = plane.state === "shattered"
+            ? "#4a4148"
+            : plane.state === "cracking"
+              ? "#e0bd77"
+              : "#88bbc1";
+          ctx.lineWidth = plane.state === "cracking" ? 3 : 2;
+          ctx.beginPath();
+          ctx.moveTo(-plane.radius * .85, 8);
+          ctx.lineTo(-plane.radius * .35, -plane.radius * .65);
+          ctx.lineTo(plane.radius * .25, -plane.radius * .72);
+          ctx.lineTo(plane.radius * .9, 6);
+          ctx.lineTo(plane.radius * .45, plane.radius * .55);
+          ctx.lineTo(-plane.radius * .55, plane.radius * .48);
+          ctx.closePath();
+          ctx.fill();
+          ctx.stroke();
+          if (plane.state === "cracking") {
+            ctx.strokeStyle = "#fff1bd";
+            ctx.lineWidth = 2;
+            ctx.beginPath();
+            ctx.moveTo(-20, -35);
+            ctx.lineTo(2, -8);
+            ctx.lineTo(-8, 14);
+            ctx.lineTo(22, 38);
+            ctx.moveTo(15, -38);
+            ctx.lineTo(-2, -8);
+            ctx.lineTo(28, 8);
+            ctx.stroke();
+          }
+          if (plane.state === "shattered") {
+            ctx.fillStyle = "#8b6b83";
+            for (let i = 0; i < 7; i++) {
+              const angle = i * 0.9 + plane.flash;
+              const radius = 18 + (i % 3) * 11;
+              ctx.beginPath();
+              ctx.moveTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+              ctx.lineTo(Math.cos(angle + .35) * (radius + 8), Math.sin(angle + .35) * (radius + 8));
+              ctx.lineTo(Math.cos(angle + .7) * radius, Math.sin(angle + .7) * radius);
+              ctx.closePath();
+              ctx.fill();
+            }
+          }
+          ctx.restore();
+        });
       }
 
       function drawCurrentZones() {
@@ -996,7 +1202,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 12  /  CHAIN MOVEMENT", 42, 76);
+        ctx.fillText("PHASE 13  /  SHATTERING CLEAVAGE", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -1046,6 +1252,18 @@
         ctx.fillStyle = "#c9c1c7";
         ctx.font = "12px Arial";
         ctx.fillText(`FOG INTENSITY ${Math.round(fogIntensity * 100)}%`, 760, 246);
+        const damaged = cleavagePlanes.filter(plane => plane.state === "shattered").length;
+        const cracking = cleavagePlanes.filter(plane => plane.state === "cracking").length;
+        ctx.fillStyle = damaged > 0 ? "#e0bd77" : "#79d1a2";
+        ctx.font = "bold 12px Arial";
+        ctx.fillText(
+          `CLEAVAGE  DAMAGED ${damaged}  CRACKING ${cracking}`,
+          760,
+          330
+        );
+        ctx.fillStyle = "#c9c1c7";
+        ctx.font = "12px Arial";
+        ctx.fillText("C: relocate selected capstan to next safe mount", 760, 348);
         ctx.fillStyle = "#c9c1c7";
         ctx.font = "12px Arial";
         ctx.fillText("CHAIN TENSION", 760, 163);
@@ -1141,6 +1359,7 @@
 
       function update(dt) {
         updateFog(dt);
+        updateCleavage(dt);
         let dx = 0;
         let dy = 0;
         if (keys.w || keys.arrowup) dy -= 1;
@@ -1217,6 +1436,9 @@
           setStatus(`NODE ${next.node} engaged - ${next.role.toUpperCase()} anchor chain`, 1.8);
         }
         tabDown = tabPressed;
+        const cPressed = !!keys.c;
+        if (cPressed && !cDown) relocateSelectedCapstan();
+        cDown = cPressed;
 
         capstans.forEach(c => {
           c.active = Math.max(0, c.active - dt * 1.8);
@@ -1313,6 +1535,29 @@
             setStatus("Barge struck obstacle - chains absorbed impact", 1.8);
           }
         });
+        cleavagePlanes.forEach(plane => {
+          if (plane.kind !== "water" || plane.state !== "shattered") return;
+          [barge, towBarge].forEach(target => {
+            const planeDx = target.x - plane.x;
+            const planeDy = target.y - plane.y;
+            const planeDistance = Math.hypot(planeDx, planeDy);
+            const collisionRadius = plane.radius + 58;
+            if (planeDistance < collisionRadius && planeDistance > 0) {
+              const nx = planeDx / planeDistance;
+              const ny = planeDy / planeDistance;
+              target.x = plane.x + nx * collisionRadius;
+              target.y = plane.y + ny * collisionRadius;
+              const impact = target.vx * nx + target.vy * ny;
+              if (impact < 0) {
+                target.vx -= impact * nx * 1.7;
+                target.vy -= impact * ny * 1.7;
+              }
+              target.vx *= .65;
+              target.vy *= .65;
+              setStatus("Damaged cleavage plane - barge diverted", 1.8);
+            }
+          });
+        });
         if (barge.x === 750 || barge.x === 900) barge.vx *= -.35;
         if (barge.y === 250 || barge.y === 350) barge.vy *= -.35;
         towBarge.x = clamp(towBarge.x + towBarge.vx * dt, 910, 1080);
@@ -1329,6 +1574,7 @@
 
       function render() {
         drawQuarry();
+        drawCleavagePlanes();
         drawCurrentZones();
         drawLevel1Objects();
         drawDock();
