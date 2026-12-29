@@ -50,7 +50,7 @@
         y: 3.2,
         phase: 0
       };
-      const levelTarget = { x: 875, y: 315, radius: 42 };
+      const levelTarget = { x: 895, y: 320, radius: 16 };
       const obstacles = [
         { x: 790, y: 265, radius: 24, kind: "shoal" },
         { x: 965, y: 400, radius: 27, kind: "shoal" },
@@ -66,11 +66,11 @@
         { x: 825, y: 355, radius: 68, xForce: 9.5, yForce: -6.5 }
       ];
       const capstans = [
-        { x: 250, y: 592, radius: 31, phase: 0.6, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
-        { x: 385, y: 592, radius: 31, phase: 0, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
-        { x: 610, y: 620, radius: 31, phase: 1.8, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
-        { x: 835, y: 592, radius: 31, phase: 3.2, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
-        { x: 960, y: 615, radius: 31, phase: 4.1, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 }
+        { x: 250, y: 592, radius: 31, phase: 0.6, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 1, role: "main" },
+        { x: 385, y: 592, radius: 31, phase: 0, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 2, role: "main" },
+        { x: 610, y: 620, radius: 31, phase: 1.8, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 3, role: "main" },
+        { x: 835, y: 592, radius: 31, phase: 3.2, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 4, role: "tow" },
+        { x: 960, y: 615, radius: 31, phase: 4.1, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 5, role: "tow" }
       ];
       const anchors = [
         { x: 1045, y: 155, angle: 0.3 },
@@ -93,6 +93,7 @@
       let rDown = false;
       let xDown = false;
       let enterDown = false;
+      let tabDown = false;
       let moveTarget = null;
       let hoveredCapstan = null;
       let selectedCapstan = null;
@@ -111,7 +112,7 @@
       window.addEventListener("keydown", event => {
         const key = event.key.toLowerCase();
         keys[key] = true;
-        if (["arrowup", "arrowdown", "arrowleft", "arrowright", " "].includes(key)) {
+        if (["arrowup", "arrowdown", "arrowleft", "arrowright", " ", "tab"].includes(key)) {
           event.preventDefault();
         }
       });
@@ -221,6 +222,22 @@
         selectedCapstan = capstan;
         capstan.active = 1;
         setStatus("Vitric-edge capstan engaged - R/Q or wheel to ratchet", 2.4);
+      }
+
+      function getCoordinationState() {
+        const main = capstans.slice(0, 3);
+        const tow = capstans.slice(3);
+        const ready = group => {
+          const tensions = group.map(c => c.tension);
+          return tensions.every(t => t >= 45) &&
+            Math.max(...tensions) - Math.min(...tensions) <= 25;
+        };
+        return {
+          mainReady: ready(main),
+          towReady: ready(tow),
+          mainTension: main.reduce((sum, c) => sum + c.tension, 0) / main.length,
+          towTension: tow.reduce((sum, c) => sum + c.tension, 0) / tow.length
+        };
       }
 
       function ratchetStep(capstan, direction) {
@@ -731,6 +748,11 @@
         ctx.lineTo(0, 25);
         ctx.stroke();
         ctx.restore();
+        ctx.fillStyle = "#f2c979";
+        ctx.font = "bold 12px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText(`N${capstan.node}`, 0, -43);
+        ctx.textAlign = "left";
         ctx.restore();
       }
 
@@ -826,7 +848,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 8  /  VOLCANIC GLASS QUARRY", 42, 76);
+        ctx.fillText("PHASE 9  /  MULTINODE CAPSTANS", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -860,6 +882,23 @@
           ctx.strokeStyle = "#5c545a";
           ctx.strokeRect(776 + index * 76, 169, 44, 9);
         });
+        const coordination = getCoordinationState();
+        ctx.fillStyle = coordination.mainReady ? "#79d1a2" : "#f2c979";
+        ctx.font = "bold 13px Arial";
+        ctx.fillText(
+          `MAIN NODES ${coordination.mainReady ? "COORDINATED" : "NEED 45%+"}`,
+          760,
+          205
+        );
+        ctx.fillStyle = coordination.towReady ? "#79d1a2" : "#f2c979";
+        ctx.fillText(
+          `TOW NODES ${coordination.towReady ? "COORDINATED" : "NEED 45%+"}`,
+          940,
+          205
+        );
+        ctx.fillStyle = "#c9c1c7";
+        ctx.font = "12px Arial";
+        ctx.fillText("TAB: cycle node  |  R/Q: ratchet selected node", 760, 226);
 
         const nearby = capstans.find(c => distance(player, c) < 82);
         if (nearby) {
@@ -976,6 +1015,14 @@
           setStatus("LEVEL 2 UNLOCKED", 2);
         }
         enterDown = enterPressed;
+        const tabPressed = !!keys.tab;
+        if (tabPressed && !tabDown) {
+          const currentIndex = selectedCapstan ? capstans.indexOf(selectedCapstan) : -1;
+          const next = capstans[(currentIndex + 1) % capstans.length];
+          operateCapstan(next);
+          setStatus(`NODE ${next.node} engaged - ${next.role.toUpperCase()} anchor chain`, 1.8);
+        }
+        tabDown = tabPressed;
 
         capstans.forEach(c => {
           c.active = Math.max(0, c.active - dt * 1.8);
@@ -988,11 +1035,17 @@
           const actualLength = distance(capstan, attachment);
           state.desiredLength = state.baseLength + state.payout;
           if (actualLength > state.desiredLength) {
-            const force = (actualLength - state.desiredLength) * .45;
+            const coordination = getCoordinationState();
+            const coordinated = index >= 3
+              ? coordination.towReady
+              : coordination.mainReady;
+            const force = (actualLength - state.desiredLength) * .45 *
+              (coordinated ? 1 : .35);
             const dx = (capstan.x - attachment.x) / actualLength;
             const dy = (capstan.y - attachment.y) / actualLength;
-            barge.vx += dx * force * dt * 1.1;
-            barge.vy += dy * force * dt * 1.1;
+            const targetBarge = index >= 3 ? towBarge : barge;
+            targetBarge.vx += dx * force * dt * 1.1;
+            targetBarge.vy += dy * force * dt * 1.1;
             state.snap = Math.min(1, force / 7);
           } else {
             state.snap = Math.max(0, state.snap - dt * 2);
