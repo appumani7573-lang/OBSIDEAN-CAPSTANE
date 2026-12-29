@@ -77,6 +77,9 @@
       ];
       let fogIntensity = 0;
       let fogElapsed = 0;
+      let fogHazardPulse = 0;
+      let criticalRelocationTimer = 0;
+      let criticalMountNode = null;
       const obstacles = [
         { x: 790, y: 265, radius: 24, kind: "shoal" },
         { x: 965, y: 400, radius: 27, kind: "shoal" },
@@ -406,6 +409,32 @@
           plane.flash = phase > shatterStart
             ? Math.sin(cleavageElapsed * 12 + index) * .5 + .5
             : 0;
+          if (plane.state === "shattered" && plane.previousState !== "shattered") {
+            fogHazardPulse = 1;
+            const nearestBank = fogBanks.reduce((nearest, bank) =>
+              Math.hypot(bank.x - plane.x, bank.y - plane.y) <
+              Math.hypot(nearest.x - plane.x, nearest.y - plane.y)
+                ? bank
+                : nearest
+            );
+            nearestBank.vx += (plane.x - nearestBank.x) * .035;
+            nearestBank.vy += (plane.y - nearestBank.y) * .035;
+            if (plane.kind === "mount") {
+              const mountCapstan = capstans.find(c =>
+                Math.hypot(c.x - plane.x, c.y - plane.y) < 42
+              );
+              if (mountCapstan) {
+                criticalMountNode = mountCapstan.node;
+                criticalRelocationTimer = 8;
+                selectedCapstan = mountCapstan;
+                setStatus(
+                  `CRITICAL NODE ${mountCapstan.node} - relocate within 8 seconds`,
+                  2.5
+                );
+              }
+            }
+          }
+          plane.previousState = plane.state;
         });
         capstans.forEach(capstan => {
           const mountPlane = cleavagePlanes.find(plane =>
@@ -414,6 +443,20 @@
           );
           capstan.unstable = !!mountPlane && mountPlane.state === "shattered";
         });
+        if (criticalMountNode !== null) {
+          criticalRelocationTimer = Math.max(0, criticalRelocationTimer - dt);
+          const criticalCapstan = capstans.find(c => c.node === criticalMountNode);
+          if (criticalRelocationTimer <= 0 && criticalCapstan) {
+            criticalCapstan.health = clamp(criticalCapstan.health - 15, 0, 100);
+            criticalCapstan.tension = 18;
+            criticalCapstan.adjustments = Math.max(0, criticalCapstan.adjustments - 1);
+            criticalRelocationTimer = 8;
+            setStatus(
+              `NODE ${criticalMountNode} mount deadline expired - chain damaged`,
+              2.5
+            );
+          }
+        }
       }
 
       function relocateSelectedCapstan() {
@@ -461,6 +504,10 @@
         const attachment = getBargeAttachment(index);
         chainStates[index].baseLength = distance(selectedCapstan, attachment);
         chainStates[index].desiredLength = chainStates[index].baseLength;
+        if (criticalMountNode === selectedCapstan.node) {
+          criticalMountNode = null;
+          criticalRelocationTimer = 0;
+        }
         setStatus(`NODE ${selectedCapstan.node} relocated to safe mount`, 2);
       }
 
@@ -1035,12 +1082,14 @@
             visibility = Math.max(visibility, 1 - distance / bank.radius);
           }
         });
-        return clamp(visibility * fogIntensity, 0, .92);
+        const activeFog = clamp(fogIntensity + fogHazardPulse * .28, .18, .98);
+        return clamp(visibility * activeFog, 0, .92);
       }
 
       function updateFog(dt) {
         fogElapsed += dt;
         fogIntensity = clamp(.18 + fogElapsed / 95, .18, .92);
+        fogHazardPulse = Math.max(0, fogHazardPulse - dt * .18);
         fogBanks.forEach((bank, index) => {
           bank.x += (bank.vx + Math.sin(fogElapsed * .12 + bank.phase) * 7) * dt;
           bank.y += (bank.vy + Math.cos(fogElapsed * .09 + bank.phase) * 5) * dt;
@@ -1054,6 +1103,11 @@
 
       function drawFog() {
         ctx.save();
+        const activeFogIntensity = clamp(
+          fogIntensity + fogHazardPulse * .28,
+          .18,
+          .98
+        );
         fogBanks.forEach(bank => {
           const gradient = ctx.createRadialGradient(
             bank.x,
@@ -1063,8 +1117,8 @@
             bank.y,
             bank.radius
           );
-          gradient.addColorStop(0, `rgba(205, 216, 219, ${.34 * fogIntensity})`);
-          gradient.addColorStop(.55, `rgba(154, 171, 177, ${.21 * fogIntensity})`);
+          gradient.addColorStop(0, `rgba(205, 216, 219, ${.34 * activeFogIntensity})`);
+          gradient.addColorStop(.55, `rgba(154, 171, 177, ${.21 * activeFogIntensity})`);
           gradient.addColorStop(1, "rgba(120, 139, 147, 0)");
           ctx.fillStyle = gradient;
           ctx.beginPath();
@@ -1513,7 +1567,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 17  /  EXTREME CURRENT", 42, 76);
+        ctx.fillText("PHASE 18  /  DYNAMIC FOG + HAZARDS", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -1572,6 +1626,15 @@
         ctx.fillStyle = "#c9c1c7";
         ctx.font = "12px Arial";
         ctx.fillText(`FOG INTENSITY ${Math.round(fogIntensity * 100)}%`, 760, 246);
+        if (criticalMountNode !== null) {
+          ctx.fillStyle = criticalRelocationTimer <= 3 ? "#e0bd77" : "#79d1a2";
+          ctx.font = "bold 12px Arial";
+          ctx.fillText(
+            `CRITICAL NODE ${criticalMountNode}  RELOCATE ${criticalRelocationTimer.toFixed(1)}s`,
+            760,
+            262
+          );
+        }
         ctx.fillStyle = "#79d1a2";
         ctx.font = "bold 12px Arial";
         ctx.fillText("FINAL QUARRY  /  4 COMPLEX EDDIES", 760, 252);
