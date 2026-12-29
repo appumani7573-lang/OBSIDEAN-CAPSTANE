@@ -47,6 +47,17 @@
         y: 2.2,
         phase: 0
       };
+      const levelTarget = { x: 885, y: 305, radius: 48 };
+      const obstacles = [
+        { x: 790, y: 265, radius: 24, kind: "shoal" },
+        { x: 910, y: 330, radius: 27, kind: "shoal" },
+        { x: 855, y: 230, radius: 22, kind: "quay" }
+      ];
+      const currentZones = [
+        { x: 790, y: 300, radius: 72, xForce: -3.5, yForce: 5.5 },
+        { x: 875, y: 285, radius: 74, xForce: 5.5, yForce: -4.5 },
+        { x: 930, y: 335, radius: 65, xForce: 7.5, yForce: 3.5 }
+      ];
       const capstans = [
         { x: 385, y: 592, radius: 31, phase: 0, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
         { x: 610, y: 620, radius: 31, phase: 1.8, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
@@ -338,6 +349,7 @@
             if (x === -30) ctx.moveTo(x, yy);
             else ctx.lineTo(x, yy);
           }
+
           ctx.stroke();
         }
 
@@ -410,6 +422,55 @@
         ctx.fill();
         ctx.stroke();
         ctx.restore();
+      }
+
+      function drawLevel1Objects() {
+        obstacles.forEach(obstacle => {
+          ctx.save();
+          ctx.translate(obstacle.x, obstacle.y);
+          ctx.fillStyle = obstacle.kind === "quay" ? "#5b4035" : "#3a3035";
+          ctx.strokeStyle = obstacle.kind === "quay" ? "#9a7458" : "#78636b";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          if (obstacle.kind === "shoal") {
+            ctx.moveTo(-obstacle.radius, 8);
+            ctx.lineTo(-10, -obstacle.radius);
+            ctx.lineTo(12, -obstacle.radius * .7);
+            ctx.lineTo(obstacle.radius, 8);
+            ctx.closePath();
+          } else {
+            ctx.roundRect(-obstacle.radius, -10, obstacle.radius * 2, 20, 5);
+          }
+          ctx.fill();
+          ctx.stroke();
+          ctx.restore();
+        });
+        ctx.save();
+        ctx.strokeStyle = "rgba(240, 196, 108, .8)";
+        ctx.lineWidth = 3;
+        ctx.setLineDash([8, 7]);
+        ctx.beginPath();
+        ctx.arc(levelTarget.x, levelTarget.y, levelTarget.radius, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.fillStyle = "rgba(240, 196, 108, .9)";
+        ctx.font = "bold 13px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("TARGET", levelTarget.x, levelTarget.y - levelTarget.radius - 8);
+        ctx.textAlign = "left";
+        ctx.restore();
+      }
+
+      function drawCurrentZones() {
+        currentZones.forEach(zone => {
+          ctx.save();
+          ctx.strokeStyle = "rgba(93, 181, 194, .22)";
+          ctx.lineWidth = 2;
+          ctx.setLineDash([5, 9]);
+          ctx.beginPath();
+          ctx.arc(zone.x, zone.y, zone.radius, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        });
       }
 
       function drawDock() {
@@ -692,7 +753,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 5  /  CURRENT-DRIVEN BARGE", 42, 76);
+        ctx.fillText("LEVEL 1  /  SHIFTING CURRENT", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -707,6 +768,25 @@
         ctx.fillStyle = "rgba(105, 166, 181, .9)";
         ctx.font = "12px Arial";
         ctx.fillText("CALM CURRENT: east-south  |  chain force opposes drift", 760, 90);
+        const targetDx = levelTarget.x - barge.x;
+        const targetDy = levelTarget.y - barge.y;
+        const targetDistance = Math.hypot(targetDx, targetDy);
+        const targetBearing = (Math.atan2(targetDy, targetDx) * 180 / Math.PI + 360) % 360;
+        ctx.fillStyle = "#f2c979";
+        ctx.font = "bold 14px Arial";
+        ctx.fillText(`BARGE  X ${Math.round(barge.x)}  Y ${Math.round(barge.y)}`, 760, 118);
+        ctx.fillText(`TARGET  ${Math.round(targetDistance)}m  BEARING ${Math.round(targetBearing)}°`, 760, 139);
+        ctx.fillStyle = "#c9c1c7";
+        ctx.font = "12px Arial";
+        ctx.fillText("CHAIN TENSION", 760, 163);
+        capstans.forEach((capstan, index) => {
+          ctx.fillStyle = "#9d959d";
+          ctx.fillText(`${index + 1}`, 760 + index * 76, 181);
+          ctx.fillStyle = capstan.tension > 72 ? "#e0bd77" : "#79a7b1";
+          ctx.fillRect(776 + index * 76, 169, capstan.tension * .44, 9);
+          ctx.strokeStyle = "#5c545a";
+          ctx.strokeRect(776 + index * 76, 169, 44, 9);
+        });
 
         const nearby = capstans.find(c => distance(player, c) < 82);
         if (nearby) {
@@ -818,6 +898,14 @@
         const currentY = current.y + Math.cos(current.phase * .7) * .65;
         barge.vx += currentX * dt * .75;
         barge.vy += currentY * dt * .75;
+        currentZones.forEach(zone => {
+          const zoneDistance = Math.hypot(barge.x - zone.x, barge.y - zone.y);
+          if (zoneDistance < zone.radius) {
+            const influence = 1 - zoneDistance / zone.radius;
+            barge.vx += zone.xForce * influence * dt * 1.35;
+            barge.vy += zone.yForce * influence * dt * 1.35;
+          }
+        });
         const waterDrag = Math.exp(-.55 * dt);
         barge.vx *= waterDrag;
         barge.vy *= waterDrag;
@@ -826,6 +914,26 @@
         const bob = Math.sin(performance.now() * .0017) * 1.8;
         barge.x = clamp(barge.x + barge.vx * dt, 750, 900);
         barge.y = clamp(barge.y + barge.vy * dt + bob * dt, 250, 350);
+        obstacles.forEach(obstacle => {
+          const obstacleDx = barge.x - obstacle.x;
+          const obstacleDy = barge.y - obstacle.y;
+          const obstacleDistance = Math.hypot(obstacleDx, obstacleDy);
+          const collisionRadius = obstacle.radius + 58;
+          if (obstacleDistance < collisionRadius && obstacleDistance > 0) {
+            const nx = obstacleDx / obstacleDistance;
+            const ny = obstacleDy / obstacleDistance;
+            barge.x = obstacle.x + nx * collisionRadius;
+            barge.y = obstacle.y + ny * collisionRadius;
+            const impact = barge.vx * nx + barge.vy * ny;
+            if (impact < 0) {
+              barge.vx -= impact * nx * 1.7;
+              barge.vy -= impact * ny * 1.7;
+            }
+            barge.vx *= .72;
+            barge.vy *= .72;
+            setStatus("Barge struck obstacle - chains absorbed impact", 1.8);
+          }
+        });
         if (barge.x === 750 || barge.x === 900) barge.vx *= -.35;
         if (barge.y === 250 || barge.y === 350) barge.vy *= -.35;
         barge.angle = -0.08 + Math.sin(performance.now() * .00045) * .018 +
@@ -835,6 +943,8 @@
 
       function render() {
         drawQuarry();
+        drawCurrentZones();
+        drawLevel1Objects();
         drawDock();
         anchors.forEach(drawAnchor);
         drawChains();
