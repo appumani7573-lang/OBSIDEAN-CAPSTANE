@@ -83,11 +83,11 @@
         { label: "WEST SLACK", direction: Math.PI, strength: 1 }
       ];
       const capstans = [
-        { x: 250, y: 592, radius: 31, phase: 0.6, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 1, role: "main" },
-        { x: 385, y: 592, radius: 31, phase: 0, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 2, role: "main" },
-        { x: 610, y: 620, radius: 31, phase: 1.8, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 3, role: "main" },
-        { x: 835, y: 592, radius: 31, phase: 3.2, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 4, role: "tow" },
-        { x: 960, y: 615, radius: 31, phase: 4.1, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 5, role: "tow" }
+        { x: 250, y: 592, radius: 31, phase: 0.6, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 1, role: "main", adjustments: 8, health: 100 },
+        { x: 385, y: 592, radius: 31, phase: 0, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 2, role: "main", adjustments: 8, health: 100 },
+        { x: 610, y: 620, radius: 31, phase: 1.8, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 3, role: "main", adjustments: 8, health: 100 },
+        { x: 835, y: 592, radius: 31, phase: 3.2, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 4, role: "tow", adjustments: 8, health: 100 },
+        { x: 960, y: 615, radius: 31, phase: 4.1, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 5, role: "tow", adjustments: 8, health: 100 }
       ];
       const anchors = [
         { x: 1045, y: 155, angle: 0.3 },
@@ -257,6 +257,14 @@
         };
       }
 
+      function getChainHealth(capstan) {
+        if (capstan.tension < 18) return "TOO LOOSE";
+        if (capstan.tension > 88) return "OVERSTRAINED";
+        if (capstan.tension < 28) return "SLACK";
+        if (capstan.tension > 78) return "STRAINED";
+        return "SAFE";
+      }
+
       function getLiveCurrent(now = performance.now()) {
         const time = now * .001;
         const gust = Math.sin(time * .42 + current.gustPhase);
@@ -279,17 +287,36 @@
       }
 
       function ratchetStep(capstan, direction) {
+        if (capstan.adjustments <= 0) {
+          setStatus(`NODE ${capstan.node} adjustment budget exhausted`, 1.8);
+          return;
+        }
         const tightening = direction > 0;
         const oldTension = capstan.tension;
         const live = getLiveCurrent();
         const timingMultiplier = live.timing > .72 ? 1.25 : .8;
         const tensionChange = direction * 8 * timingMultiplier;
-        capstan.tension = clamp(capstan.tension + tensionChange, 0, 100);
+        const requestedTension = capstan.tension + tensionChange;
+        const safeTension = clamp(requestedTension, 18, 88);
+        if (requestedTension < 18 || requestedTension > 88) {
+          capstan.tension = safeTension;
+          setStatus(
+            requestedTension < 18
+              ? "Safety brake - chain cannot become too loose"
+              : "Safety brake - chain cannot exceed strain limit",
+            2
+          );
+          return;
+        } else {
+          capstan.tension = safeTension;
+        }
         if (oldTension === capstan.tension) {
           setStatus(tightening ? "Chain is fully tightened" : "Chain is fully released", 1.6);
           return;
         }
         capstan.ratchetStep += direction;
+        capstan.adjustments -= 1;
+        capstan.health = clamp(capstan.health - (tightening ? 3 : 2), 0, 100);
         chainStates[capstans.indexOf(capstan)].payout -= direction * 7;
         chainStates[capstans.indexOf(capstan)].payout =
           clamp(chainStates[capstans.indexOf(capstan)].payout, -105, 105);
@@ -298,7 +325,10 @@
         capstan.ratchetFlash = 1;
         const action = tightening ? "TIGHTEN" : "RELEASE";
         const timingText = live.timing > .72 ? "favorable timing" : "poor timing";
-        setStatus(`Ratchet ${action} - ${timingText} - tension ${Math.round(capstan.tension)}%`, 1.4);
+        setStatus(
+          `Ratchet ${action} - ${timingText} - tension ${Math.round(capstan.tension)}% - ${capstan.adjustments} adjustments`,
+          1.6
+        );
       }
 
       function disengageCapstan() {
@@ -966,7 +996,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 11  /  DRIFTING FOG", 42, 76);
+        ctx.fillText("PHASE 12  /  CHAIN MOVEMENT", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -1027,6 +1057,23 @@
           ctx.strokeStyle = "#5c545a";
           ctx.strokeRect(776 + index * 76, 169, 44, 9);
         });
+        ctx.fillStyle = "#c9c1c7";
+        ctx.font = "12px Arial";
+        ctx.fillText("ADJUSTMENTS", 760, 268);
+        capstans.forEach((capstan, index) => {
+          ctx.fillStyle = capstan.adjustments > 3 ? "#79d1a2" : "#f2c979";
+          ctx.fillText(`N${capstan.node}:${capstan.adjustments}`, 760 + index * 76, 286);
+        });
+        if (selectedCapstan) {
+          const chainHealth = getChainHealth(selectedCapstan);
+          ctx.fillStyle = chainHealth === "SAFE" ? "#79d1a2" : "#f2c979";
+          ctx.font = "bold 12px Arial";
+          ctx.fillText(
+            `SELECTED NODE ${selectedCapstan.node}  CHAIN ${chainHealth}  HEALTH ${Math.round(selectedCapstan.health)}%`,
+            760,
+            306
+          );
+        }
         const coordination = getCoordinationState();
         ctx.fillStyle = coordination.mainReady ? "#79d1a2" : "#f2c979";
         ctx.font = "bold 13px Arial";
