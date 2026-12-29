@@ -139,6 +139,18 @@
         { x: 835, y: 592, radius: 31, phase: 3.2, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 4, role: "tow", adjustments: 8, health: 100 },
         { x: 960, y: 615, radius: 31, phase: 4.1, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0, node: 5, role: "tow", adjustments: 8, health: 100 }
       ];
+      const vitricLinks = [
+        { from: 1, to: 2, strength: 1 },
+        { from: 2, to: 3, strength: 1 },
+        { from: 3, to: 4, strength: .85 },
+        { from: 4, to: 5, strength: 1 },
+        { from: 5, to: 1, strength: .75 }
+      ];
+      const advancedSequence = [1, 3, 5, 2, 4];
+      let sequenceIndex = 0;
+      let sequenceScore = 0;
+      let sequenceWindow = 0;
+      let sequenceFlash = 0;
       const anchors = [
         { x: 1045, y: 155, angle: 0.3 },
         { x: 1165, y: 405, angle: -0.4 },
@@ -320,6 +332,52 @@
         };
       }
 
+      function validateSequenceStep(capstan, direction) {
+        const expectedNode = advancedSequence[sequenceIndex];
+        const correctNode = capstan.node === expectedNode;
+        const tightening = direction > 0;
+        sequenceWindow = 1;
+        sequenceFlash = 1;
+        if (correctNode && tightening) {
+          sequenceIndex = (sequenceIndex + 1) % advancedSequence.length;
+          sequenceScore = Math.min(100, sequenceScore + 20);
+          capstan.tension = clamp(capstan.tension + 6, 18, 88);
+          capstan.health = clamp(capstan.health + 2, 0, 100);
+          setStatus(
+            `SEQUENCE OK  NODE ${capstan.node}  NEXT ${advancedSequence[sequenceIndex]}`,
+            2
+          );
+          return true;
+        }
+
+        sequenceScore = Math.max(0, sequenceScore - 12);
+        sequenceIndex = 0;
+        capstan.tension = clamp(capstan.tension - 4, 18, 88);
+        setStatus(
+          correctNode
+            ? "SEQUENCE ERROR - tighten only during sequence step"
+            : `SEQUENCE ERROR - expected NODE ${expectedNode}`,
+          2
+        );
+        return false;
+      }
+
+      function applyAdvancedCoordination() {
+        if (sequenceScore < 100) return;
+        const mainNodes = capstans.slice(0, 3);
+        const towNodes = capstans.slice(3);
+        const mainAverage = mainNodes.reduce((sum, c) => sum + c.tension, 0) / mainNodes.length;
+        const towAverage = towNodes.reduce((sum, c) => sum + c.tension, 0) / towNodes.length;
+        const mainForce = (mainAverage - 35) * .018;
+        const towForce = (towAverage - 35) * .018;
+        barge.vx += current.x * mainForce * .08;
+        barge.vy += current.y * mainForce * .08;
+        towBarge.vx += current.x * towForce * .06;
+        towBarge.vy += current.y * towForce * .06;
+        cargoBarge.vx += current.x * towForce * .04;
+        cargoBarge.vy += current.y * towForce * .04;
+      }
+
       function getChainHealth(capstan) {
         if (capstan.tension < 18) return "TOO LOOSE";
         if (capstan.tension > 88) return "OVERSTRAINED";
@@ -432,6 +490,8 @@
           return;
         }
         const tightening = direction > 0;
+        const sequenceValid = validateSequenceStep(capstan, direction);
+        if (!sequenceValid) return;
         const oldTension = capstan.tension;
         const live = getLiveCurrent();
         const timingMultiplier = live.timing > .72 ? 1.25 : .8;
@@ -1299,6 +1359,33 @@
         ctx.restore();
       }
 
+      function drawVitricLinks() {
+        vitricLinks.forEach(link => {
+          const from = capstans.find(c => c.node === link.from);
+          const to = capstans.find(c => c.node === link.to);
+          if (!from || !to) return;
+          const sequenceActive =
+            advancedSequence[sequenceIndex] === link.from ||
+            advancedSequence[sequenceIndex] === link.to;
+          ctx.save();
+          ctx.strokeStyle = sequenceActive
+            ? "rgba(242, 201, 121, .9)"
+            : "rgba(121, 167, 177, .45)";
+          ctx.lineWidth = sequenceActive ? 4 : 2;
+          ctx.setLineDash(sequenceActive ? [8, 5] : [4, 7]);
+          ctx.beginPath();
+          ctx.moveTo(from.x, from.y);
+          ctx.quadraticCurveTo(
+            (from.x + to.x) / 2,
+            (from.y + to.y) / 2 - 35,
+            to.x,
+            to.y
+          );
+          ctx.stroke();
+          ctx.restore();
+        });
+      }
+
       function drawRatchet(capstan) {
         ctx.save();
         ctx.translate(capstan.x, capstan.y);
@@ -1391,7 +1478,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 15  /  FINAL QUARRY", 42, 76);
+        ctx.fillText("PHASE 16  /  ADVANCED COORDINATION", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -1444,6 +1531,19 @@
         ctx.fillStyle = "#79d1a2";
         ctx.font = "bold 12px Arial";
         ctx.fillText("FINAL QUARRY  /  4 COMPLEX EDDIES", 760, 252);
+        ctx.fillStyle = "#f2c979";
+        ctx.font = "bold 12px Arial";
+        ctx.fillText(
+          `SEQUENCE ${advancedSequence.join("-")}  STEP ${sequenceIndex + 1}/${advancedSequence.length}`,
+          760,
+          310
+        );
+        ctx.fillStyle = "#79d1a2";
+        ctx.fillText(
+          `NEXT NODE ${advancedSequence[sequenceIndex]}  SCORE ${sequenceScore}%`,
+          760,
+          328
+        );
         const progress = getLevel2Progress();
         ctx.fillStyle = "#f2c979";
         ctx.font = "bold 12px Arial";
@@ -1592,6 +1692,8 @@
       function update(dt) {
         updateFog(dt);
         updateCleavage(dt);
+        sequenceWindow = Math.max(0, sequenceWindow - dt * 2);
+        sequenceFlash = Math.max(0, sequenceFlash - dt * 3);
         finalQuarryElapsed += dt;
         let dx = 0;
         let dy = 0;
@@ -1771,6 +1873,7 @@
             barge.vy += zone.yForce * influence * zonePulse * dt * 1.35;
           }
         });
+        applyAdvancedCoordination();
         const waterDrag = Math.exp(-.55 * dt);
         barge.vx *= waterDrag;
         barge.vy *= waterDrag;
@@ -1856,6 +1959,7 @@
         drawDock();
         anchors.forEach(drawAnchor);
         drawChains();
+        drawVitricLinks();
         drawBarge();
         drawTowChain();
         drawTowBarge();
