@@ -54,6 +54,14 @@
         strength: 1
       };
       const levelTarget = { x: 895, y: 320, radius: 16 };
+      const fogBanks = [
+        { x: 760, y: 270, radius: 95, vx: 12, vy: 2.5, phase: 0.2 },
+        { x: 900, y: 310, radius: 110, vx: -8, vy: 4, phase: 1.7 },
+        { x: 1030, y: 360, radius: 85, vx: -14, vy: -2, phase: 3.1 },
+        { x: 840, y: 405, radius: 80, vx: 9, vy: -3.5, phase: 4.2 }
+      ];
+      let fogIntensity = 0;
+      let fogElapsed = 0;
       const obstacles = [
         { x: 790, y: 265, radius: 24, kind: "shoal" },
         { x: 965, y: 400, radius: 27, kind: "shoal" },
@@ -533,22 +541,74 @@
           } else {
             ctx.roundRect(-obstacle.radius, -10, obstacle.radius * 2, 20, 5);
           }
+
           ctx.fill();
           ctx.stroke();
           ctx.restore();
         });
+        const targetFog = getFogAt(levelTarget.x, levelTarget.y);
         ctx.save();
-        ctx.strokeStyle = "rgba(240, 196, 108, .8)";
+        ctx.strokeStyle = `rgba(240, 196, 108, ${.8 * (1 - targetFog)})`;
         ctx.lineWidth = 3;
         ctx.setLineDash([8, 7]);
         ctx.beginPath();
         ctx.arc(levelTarget.x, levelTarget.y, levelTarget.radius, 0, Math.PI * 2);
         ctx.stroke();
-        ctx.fillStyle = "rgba(240, 196, 108, .9)";
+        ctx.fillStyle = `rgba(240, 196, 108, ${.9 * (1 - targetFog)})`;
         ctx.font = "bold 13px Arial";
         ctx.textAlign = "center";
         ctx.fillText("TARGET", levelTarget.x, levelTarget.y - levelTarget.radius - 8);
         ctx.textAlign = "left";
+        ctx.restore();
+      }
+
+      function getFogAt(x, y) {
+        let visibility = 0;
+        fogBanks.forEach(bank => {
+          const distance = Math.hypot(x - bank.x, y - bank.y);
+          if (distance < bank.radius) {
+            visibility = Math.max(visibility, 1 - distance / bank.radius);
+          }
+        });
+        return clamp(visibility * fogIntensity, 0, .92);
+      }
+
+      function updateFog(dt) {
+        fogElapsed += dt;
+        fogIntensity = clamp(.18 + fogElapsed / 95, .18, .92);
+        fogBanks.forEach((bank, index) => {
+          bank.x += (bank.vx + Math.sin(fogElapsed * .12 + bank.phase) * 7) * dt;
+          bank.y += (bank.vy + Math.cos(fogElapsed * .09 + bank.phase) * 5) * dt;
+          bank.phase += dt * (.06 + index * .012);
+          if (bank.x < 690) bank.vx = Math.abs(bank.vx);
+          if (bank.x > 1110) bank.vx = -Math.abs(bank.vx);
+          if (bank.y < 200) bank.vy = Math.abs(bank.vy);
+          if (bank.y > 445) bank.vy = -Math.abs(bank.vy);
+        });
+      }
+
+      function drawFog() {
+        ctx.save();
+        fogBanks.forEach(bank => {
+          const gradient = ctx.createRadialGradient(
+            bank.x,
+            bank.y,
+            0,
+            bank.x,
+            bank.y,
+            bank.radius
+          );
+          gradient.addColorStop(0, `rgba(205, 216, 219, ${.34 * fogIntensity})`);
+          gradient.addColorStop(.55, `rgba(154, 171, 177, ${.21 * fogIntensity})`);
+          gradient.addColorStop(1, "rgba(120, 139, 147, 0)");
+          ctx.fillStyle = gradient;
+          ctx.beginPath();
+          ctx.arc(bank.x, bank.y, bank.radius, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        const targetFog = getFogAt(levelTarget.x, levelTarget.y);
+        ctx.fillStyle = `rgba(225, 231, 231, ${targetFog * .55})`;
+        ctx.fillRect(0, 0, W, H);
         ctx.restore();
       }
 
@@ -906,7 +966,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 10  /  STRONG CURRENT", 42, 76);
+        ctx.fillText("PHASE 11  /  DRIFTING FOG", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -940,7 +1000,22 @@
         ctx.fillStyle = "#f2c979";
         ctx.font = "bold 14px Arial";
         ctx.fillText(`BARGE  X ${Math.round(barge.x)}  Y ${Math.round(barge.y)}`, 760, 118);
-        ctx.fillText(`TARGET  ${Math.round(targetDistance)}m  BEARING ${Math.round(targetBearing)}°`, 760, 139);
+        const targetFog = getFogAt(levelTarget.x, levelTarget.y);
+        if (targetFog > .55) {
+          ctx.fillText("TARGET DATA: obscured by drifting fog", 760, 139);
+        } else {
+          ctx.fillText(`TARGET  ${Math.round(targetDistance)}m  BEARING ${Math.round(targetBearing)}°`, 760, 139);
+        }
+        ctx.fillStyle = targetFog > .55 ? "#79d1a2" : "#f2c979";
+        ctx.font = "bold 12px Arial";
+        ctx.fillText(
+          targetFog > .55 ? "TARGET INDICATOR: obscured" : "TARGET INDICATOR: visible",
+          760,
+          155
+        );
+        ctx.fillStyle = "#c9c1c7";
+        ctx.font = "12px Arial";
+        ctx.fillText(`FOG INTENSITY ${Math.round(fogIntensity * 100)}%`, 760, 246);
         ctx.fillStyle = "#c9c1c7";
         ctx.font = "12px Arial";
         ctx.fillText("CHAIN TENSION", 760, 163);
@@ -1018,6 +1093,7 @@
       }
 
       function update(dt) {
+        updateFog(dt);
         let dx = 0;
         let dy = 0;
         if (keys.w || keys.arrowup) dy -= 1;
@@ -1215,6 +1291,7 @@
         drawTowChain();
         drawTowBarge();
         drawCurrentWake();
+        drawFog();
         capstans.forEach(drawCapstan);
         capstans.forEach(drawRatchet);
         drawPlayer();
