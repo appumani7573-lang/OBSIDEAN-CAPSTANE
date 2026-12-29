@@ -40,7 +40,12 @@
         x: 225, y: 575, r: 18, speed: 185, facing: 1, vx: 0, vy: 0
       };
       const barge = {
-        x: 835, y: 300, targetX: 835, targetY: 300, angle: -0.08, vx: 0, vy: 0
+        x: 835, y: 300, angle: -0.08, vx: 0, vy: 0, wake: 0
+      };
+      const current = {
+        x: 8,
+        y: 2.2,
+        phase: 0
       };
       const capstans = [
         { x: 385, y: 592, radius: 31, phase: 0, active: 0, tension: 35, ratchetStep: 0, ratchetFlash: 0 },
@@ -188,6 +193,8 @@
         }
         capstan.ratchetStep += direction;
         chainStates[capstans.indexOf(capstan)].payout -= direction * 7;
+        chainStates[capstans.indexOf(capstan)].payout =
+          clamp(chainStates[capstans.indexOf(capstan)].payout, -105, 105);
         capstan.phase += direction * Math.PI / 4;
         capstan.active = 1;
         capstan.ratchetFlash = 1;
@@ -530,6 +537,31 @@
         ctx.restore();
       }
 
+      function drawCurrentWake() {
+        ctx.save();
+        ctx.strokeStyle = "rgba(120, 171, 184, .18)";
+        ctx.lineWidth = 2;
+        const speed = Math.hypot(barge.vx, barge.vy);
+        const wakeLength = 35 + speed * 2.2;
+        ctx.beginPath();
+        ctx.moveTo(barge.x - 95, barge.y + 18);
+        ctx.quadraticCurveTo(
+          barge.x - 95 - wakeLength,
+          barge.y + 18 + Math.sin(performance.now() * .003) * 6,
+          barge.x - 95 - wakeLength * 1.35,
+          barge.y + 26
+        );
+        ctx.moveTo(barge.x - 95, barge.y - 18);
+        ctx.quadraticCurveTo(
+          barge.x - 95 - wakeLength,
+          barge.y - 18 - Math.sin(performance.now() * .003) * 6,
+          barge.x - 95 - wakeLength * 1.35,
+          barge.y - 26
+        );
+        ctx.stroke();
+        ctx.restore();
+      }
+
       function drawCapstan(capstan) {
         ctx.save();
         ctx.translate(capstan.x, capstan.y);
@@ -660,7 +692,7 @@
         ctx.fillText("OBSIDIAN CAPSTAN", 42, 53);
         ctx.fillStyle = "#9d959d";
         ctx.font = "14px Arial";
-        ctx.fillText("PHASE 4  /  ANCHOR CHAIN SYSTEM", 42, 76);
+        ctx.fillText("PHASE 5  /  CURRENT-DRIVEN BARGE", 42, 76);
 
         ctx.fillStyle = "rgba(8, 7, 11, .82)";
         roundedRect(22, H - 62, 680, 42, 8);
@@ -672,6 +704,9 @@
         ctx.fillStyle = "rgba(190, 180, 186, .8)";
         ctx.font = "12px Arial";
         ctx.fillText("MOUSE: click ground to move  |  click capstan to approach / engage", 760, H - 36);
+        ctx.fillStyle = "rgba(105, 166, 181, .9)";
+        ctx.font = "12px Arial";
+        ctx.fillText("CALM CURRENT: east-south  |  chain force opposes drift", 760, 90);
 
         const nearby = capstans.find(c => distance(player, c) < 82);
         if (nearby) {
@@ -778,14 +813,23 @@
             state.snap = Math.max(0, state.snap - dt * 2);
           }
         });
-        const damping = Math.exp(-1.2 * dt);
-        barge.vx *= damping;
-        barge.vy *= damping;
+        current.phase += dt * .32;
+        const currentX = current.x + Math.sin(current.phase) * 1.8;
+        const currentY = current.y + Math.cos(current.phase * .7) * .65;
+        barge.vx += currentX * dt * .75;
+        barge.vy += currentY * dt * .75;
+        const waterDrag = Math.exp(-.55 * dt);
+        barge.vx *= waterDrag;
+        barge.vy *= waterDrag;
+        const speed = Math.hypot(barge.vx, barge.vy);
+        barge.wake = Math.min(1, speed / 18);
+        const bob = Math.sin(performance.now() * .0017) * 1.8;
         barge.x = clamp(barge.x + barge.vx * dt, 750, 900);
-        barge.y = clamp(barge.y + barge.vy * dt, 250, 350);
+        barge.y = clamp(barge.y + barge.vy * dt + bob * dt, 250, 350);
         if (barge.x === 750 || barge.x === 900) barge.vx *= -.35;
         if (barge.y === 250 || barge.y === 350) barge.vy *= -.35;
-        barge.angle = -0.08 + Math.sin(performance.now() * .00045) * .018;
+        barge.angle = -0.08 + Math.sin(performance.now() * .00045) * .018 +
+          Math.atan2(barge.vy, barge.vx + 8) * .035;
         if (statusTimer > 0) statusTimer -= dt;
       }
 
@@ -795,6 +839,7 @@
         anchors.forEach(drawAnchor);
         drawChains();
         drawBarge();
+        drawCurrentWake();
         capstans.forEach(drawCapstan);
         capstans.forEach(drawRatchet);
         drawPlayer();
