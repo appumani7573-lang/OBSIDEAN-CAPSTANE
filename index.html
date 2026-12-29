@@ -81,6 +81,8 @@
       let finalTimingWindow = 0;
       let finalTimingTimer = 0;
       let finalTimingDirection = 1;
+      let finalVictoryShown = false;
+      let finalVictoryDismissed = false;
       const fogBanks = [
         { x: 760, y: 270, radius: 95, vx: 12, vy: 2.5, phase: 0.2 },
         { x: 900, y: 310, radius: 110, vx: -8, vy: 4, phase: 1.7 },
@@ -249,6 +251,12 @@
       canvas.addEventListener("pointerdown", event => {
         if (event.button !== 0 && event.button !== 2) return;
         const point = canvasPoint(event);
+        if (finalVictoryShown && !finalVictoryDismissed) {
+          if (point.x >= 490 && point.x <= 790 && point.y >= 530 && point.y <= 585) {
+            restartGame();
+          }
+          return;
+        }
         if (levelCompleted && !completionDismissed) {
           if (point.x >= 490 && point.x <= 790 && point.y >= 530 && point.y <= 585) {
             completionDismissed = true;
@@ -724,6 +732,7 @@
         if (finalHaulCompleted) return;
         finalHaulCompleted = true;
         finalHaulScore = 100;
+        finalVictoryShown = true;
         setStatus("FINAL HAUL COMPLETE - all barges delivered", 3);
       }
 
@@ -1189,6 +1198,115 @@
         if (!finalHaulCompleted || finalHaulDismissed) return;
         finalHaulDismissed = true;
         setStatus("FINAL QUARRY MASTERED", 2);
+      }
+
+      function getFinalScore() {
+        const coordination = getCoordinationState();
+        const chainHealth = capstans.reduce((sum, c) => sum + c.health, 0) / capstans.length;
+        const adjustmentBonus = capstans.reduce((sum, c) => sum + c.adjustments, 0) * 2;
+        const coordinationBonus = (coordination.mainReady ? 10 : 0) +
+          (coordination.towReady ? 10 : 0);
+        return Math.round(clamp(
+          finalHaulScore * .55 +
+          chainHealth * .25 +
+          adjustmentBonus +
+          coordinationBonus,
+          0,
+          100
+        ));
+      }
+
+      function drawFinalVictoryScreen() {
+        if (!finalVictoryShown || finalVictoryDismissed) return;
+        ctx.fillStyle = "rgba(4, 3, 6, .97)";
+        ctx.fillRect(0, 0, W, H);
+        ctx.fillStyle = "#d5b273";
+        ctx.font = "bold 58px Arial";
+        ctx.textAlign = "center";
+        ctx.fillText("FINAL VICTORY", W / 2, 130);
+        ctx.fillStyle = "#eee";
+        ctx.font = "22px Arial";
+        ctx.fillText("All required barges reached the final destination.", W / 2, 180);
+        ctx.fillStyle = "#79d1a2";
+        ctx.font = "bold 30px Arial";
+        ctx.fillText(`FINAL SCORE ${getFinalScore()} / 100`, W / 2, 235);
+        ctx.fillStyle = "#c9c1c7";
+        ctx.font = "16px Arial";
+        ctx.fillText("COMPLETED LEVELS", W / 2, 285);
+        ctx.fillStyle = "#f2c979";
+        ctx.font = "bold 18px Arial";
+        ctx.fillText("LEVEL 1  /  SHIFTING CURRENT", W / 2, 320);
+        ctx.fillText("LEVEL 2  /  MULTI-BARGE HAUL", W / 2, 352);
+        ctx.fillText("LEVEL 3  /  FINAL QUARRY CHALLENGE", W / 2, 384);
+        ctx.fillStyle = "#79a7b1";
+        ctx.font = "14px Arial";
+        ctx.fillText(
+          `HAUL SCORE ${finalHaulScore}%  /  CHAIN HEALTH ${Math.round(
+            capstans.reduce((sum, c) => sum + c.health, 0) / capstans.length
+          )}%`,
+          W / 2,
+          425
+        );
+        ctx.fillStyle = "#d5b273";
+        roundedRect(490, 530, 300, 55, 10);
+        ctx.fill();
+        ctx.fillStyle = "#171219";
+        ctx.font = "bold 19px Arial";
+        ctx.fillText("RESTART GAME", W / 2, 565);
+        ctx.textAlign = "left";
+      }
+
+      function restartGame() {
+        resetRuntimeState();
+        window.location.reload();
+      }
+
+      function resetRuntimeState() {
+        barge.x = 835;
+        barge.y = 300;
+        barge.vx = 0;
+        barge.vy = 0;
+        towBarge.x = 1035;
+        towBarge.y = 325;
+        towBarge.vx = 0;
+        towBarge.vy = 0;
+        cargoBarge.x = 1125;
+        cargoBarge.y = 345;
+        cargoBarge.vx = 0;
+        cargoBarge.vy = 0;
+        capstans.forEach((capstan, index) => {
+          capstan.tension = 35;
+          capstan.adjustments = 8;
+          capstan.health = 100;
+          capstan.ratchetStep = 0;
+          capstan.phase = [0.6, 0, 1.8, 3.2, 4.1][index];
+          chainStates[index].payout = 0;
+          chainStates[index].snap = 0;
+        });
+        sequenceIndex = 0;
+        sequenceScore = 0;
+        finalHaulStage = 0;
+        finalHaulScore = 0;
+        finalTimingWindow = 0;
+        finalTimingTimer = 0;
+        finalHaulCompleted = false;
+        finalVictoryShown = false;
+        finalVictoryDismissed = false;
+        fogElapsed = 0;
+        fogIntensity = 0;
+        fogHazardPulse = 0;
+        criticalMountNode = null;
+        criticalRelocationTimer = 0;
+        extremeBurst = 0;
+        extremeBurstTimer = 0;
+        extremeWarning = 0;
+        cleavageElapsed = 0;
+        cleavagePlanes.forEach((plane, index) => {
+          plane.timer = index * .4;
+          plane.state = "stable";
+          plane.previousState = "stable";
+        });
+        selectedCapstan = null;
       }
 
       function getFogAt(x, y) {
@@ -2017,6 +2135,8 @@
             setStatus("LEVEL 3 UNLOCKED", 2);
           } else if (finalHaulCompleted && !finalHaulDismissed) {
             dismissFinalHaulScreen();
+          } else if (finalVictoryShown && !finalVictoryDismissed) {
+            restartGame();
           }
         }
         enterDown = enterPressed;
@@ -2211,6 +2331,9 @@
         if (finalHaulStage >= 3 && finalProgress.every(item => item.reached)) {
           completeFinalHaul();
         }
+        if (finalHaulCompleted && !finalVictoryShown) {
+          finalVictoryShown = true;
+        }
         if (statusTimer > 0) statusTimer -= dt;
       }
 
@@ -2241,6 +2364,7 @@
         drawCompletionScreen();
         drawLevel2CompletionScreen();
         drawFinalHaulScreen();
+        drawFinalVictoryScreen();
       }
 
       function frame(now) {
